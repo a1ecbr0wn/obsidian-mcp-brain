@@ -138,7 +138,8 @@ substitute for controlling who can reach the server; see [Security](security).
 `denyPaths` removes a path from every tool. `denyBinaryPaths` is narrower: it
 stops the agent reading a binary file's _contents_ with `read-file`,
 while leaving the file in place and visible. The agent can still create, move
-and delete such files, and `find-backlinks` still sees them. Use it for files
+and delete such files, and `find-backlinks` still sees them, but `read-note`
+and `edit-note` refuse a protected file that is not a note. Use it for files
 you want the agent to manage but not read, such as scanned documents.
 
 Each entry is a vault-relative path, optionally with wildcards:
@@ -348,12 +349,16 @@ as any other request does.
 
 ### Emptying `.trash`
 
-The server moves what it deletes to the vault's `.trash` folder: `delete-note`,
-`delete-file`, and the old version of a file that `replace-file`
-replaces. Each file is named `<name>_<epoch milliseconds><extension>`, such as
-`report_1760812345678.pdf`, so the name says when it was trashed and files of
-the same name never collide (a very long name is shortened to fit). A file can
-be restored with `move-file` or `move-note`.
+The server moves what it deletes to the vault's `.trash` folder:
+`delete-note`, `delete-file`, and the old version of a file that
+`replace-file` replaces. It also copies there the previous version of a note
+before every `edit-note` call. Each file is named `<name>_<epoch
+milliseconds><extension>`, such as `report_1760812345678.pdf`, so the name
+says when it was trashed and files of the same name never collide (a very long
+name is shortened to fit). A file can be restored with `move-file` or
+`move-note`; to restore the previous version of an edited note, first delete
+or rename the current one. Frequent edits of large notes make `.trash` grow
+quickly, especially with retention off.
 
 **`trashRetentionDays`** is how long a file may stay there before the server
 deletes it for good: a whole number of days, 30 by default, and `0` to keep

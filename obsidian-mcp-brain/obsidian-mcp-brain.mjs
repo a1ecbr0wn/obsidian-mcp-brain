@@ -41,14 +41,14 @@ import {
 } from './lib/uploads.mjs';
 import { parseTags as fmParseTags, addTags as fmAddTags, removeTags as fmRemoveTags, renameTag as fmRenameTag, setFrontmatterField, removeFrontmatterField } from './lib/frontmatter.mjs';
 import { escRe } from './lib/utils.mjs';
-import { replaceSection, deleteSection, toggleCheckbox, readSection, outlineSections } from './lib/sections.mjs';
-import { assertUnmodified, formatMtime, validateExpectedMtime } from './lib/preconditions.mjs';
+import { replaceSection, deleteSection, toggleCheckbox, readSection, outlineSections, sectionTexts } from './lib/sections.mjs';
+import { assertUnmodified, formatMtime, validateExpectedMtime, readHash } from './lib/preconditions.mjs';
 import { fetchToBuffer } from './lib/fetch.mjs';
 import { formatAudit, toolTarget, requestHost } from './lib/audit.mjs';
 import { openLogFile } from './lib/logfile.mjs';
 import { SessionTable } from './lib/sessions.mjs';
 import { detectLineEnding, toLineEnding } from './lib/lineending.mjs';
-import { trashDestination, purgeVaults } from './lib/trash.mjs';
+import { trashDestination, copyToTrash, purgeVaults } from './lib/trash.mjs';
 import { withTitles } from './lib/tool-titles.mjs';
 import { negotiateProtocolVersion, protocolHeaderAcceptable } from './lib/protocol.mjs';
 import {
@@ -453,7 +453,8 @@ const checkAccess = (toolName, args) => _checkAccess(VAULTS[args.vault]?.denyPat
  * arguments the tool takes, and any argument the tool does not take is named too, because it
  * usually explains the miss (`path` sent for `folder` and `filename`). An unrecognised argument
  * on a call that is otherwise complete is not an error: clients may add fields. A vault the
- * server does not have is reported with the names it does have.
+ * server does not have is reported with the names it does have. For edit-note, a missing
+ * expectedMtime or expectedHash also says to read the note first.
  * @param {unknown} name - The tool's name.
  * @param {unknown} rawArgs - The call's `arguments`.
  * @returns {string|null} The message, or null when the call is fit to run (or the tool is unknown,
@@ -479,7 +480,35 @@ function checkArguments(name, rawArgs) {
   const unrecognised = Object.keys(args).filter(k => !properties.includes(k));
   if (unrecognised.length) text += ` Unrecognised arguments: ${unrecognised.slice(0, 5).map(k => k.slice(0, 50)).join(', ')}.`;
   if (missing.includes('vault')) text += ` Available vaults: ${vaults}.`;
+  if (name === 'edit-note' && missing.some(k => k.startsWith('expected'))) {
+    text += ' Read the note with read-note and send its Last-Modified as expectedMtime and its Read-Hash as expectedHash.';
+  }
   return text;
+}
+
+/**
+ * Throws unless an edit-note call's expectedHash is the read hash of text that entitles it to
+ * make the change: the whole note for any operation; also the section named, for the two section
+ * operations; also any section, for the operations that remove nothing.
+ * @param {string} content - The note as it is now.
+ * @param {string} op - The edit-note operation.
+ * @param {{expectedHash: unknown, heading?: string, occurrence?: number}} args
+ * @throws {Error} If the hash matches none of the permitted texts, or, for the section operations,
+ *   the heading is not found or is ambiguous.
+ */
+function assertWasRead(content, op, { expectedHash, heading, occurrence }) {
+  if (expectedHash === readHash(content)) return;
+  let texts = [];
+  let wanted = 'the whole note';
+  if (op === 'replace-section' || op === 'delete-section') {
+    texts = [readSection(content, heading, occurrence)];
+    wanted = 'that section (heading) or the whole note';
+  } else if (op !== 'replace') {
+    texts = sectionTexts(content);
+    wanted = 'the whole note or any one section';
+  }
+  if (texts.some(text => expectedHash === readHash(text))) return;
+  throw new Error(`Precondition failed: expectedHash does not match. ${op} needs the Read-Hash that read-note returns for ${wanted}. Read it and retry.`);
 }
 
 const toolOk  = (res, sid, id, text) => sendSse(res, 200, sid, [{ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } }]);
@@ -593,7 +622,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'read-note',
-    description: 'Read the content of a note. Returns the raw markdown, followed by a second content item with the note\'s ISO 8601 last-modified timestamp. A long note is refused rather than cut short: call again with outline: true to list its headings (with line ranges and sizes), then with heading (and occurrence, if the heading repeats) to read one section. A section is the heading line and everything under it up to the next heading of the same or higher level, sub-sections included, the extent edit-note\'s section operations work on, without the blank lines that follow it.',
+    description: 'Read the content of a note. Returns the raw markdown, followed by a second content item with the note\'s ISO 8601 last-modified timestamp (Last-Modified) and a third with a hash of the text returned (Read-Hash), which edit-note requires as expectedMtime and expectedHash. A heading read gives the hash of that section; outline: true gives no hash. A long note is refused rather than cut short: call again with outline: true to list its headings (with line ranges and sizes), then with heading (and occurrence, if the heading repeats) to read one section. A section is the heading line and everything under it up to the next heading of the same or higher level, sub-sections included, the extent edit-note\'s section operations work on, without the blank lines that follow it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -623,7 +652,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'edit-note',
-    description: 'Edit an existing note: append or prepend content, replace the whole note, replace or delete one section, or toggle a checkbox. A section is a heading line and everything under it up to the next heading of the same or higher level, so its sub-sections are part of it. replace-section keeps the heading line and replaces everything beneath it, sub-sections included, with content; it cannot change the heading itself, so to rename a heading use replace. delete-section removes the heading line and everything beneath it, sub-sections included. A line of only # characters is not a heading, so a section runs through it and both operations remove it with the rest. append, prepend and replace-section write content in the note\'s own line ending (CRLF or LF). Use read-note with outline: true to see a note\'s headings.',
+    description: 'Edit an existing note: append or prepend content, replace the whole note, replace or delete one section, or toggle a checkbox. Read the note with read-note first: every operation requires the Last-Modified and Read-Hash it returns. The version before each edit is kept in the vault\'s .trash and named in the result. A section is a heading line and everything under it up to the next heading of the same or higher level, so its sub-sections are part of it. replace-section keeps the heading line and replaces everything beneath it, sub-sections included, with content; it cannot change the heading itself, so to rename a heading use replace. delete-section removes the heading line and everything beneath it, sub-sections included. A line of only # characters is not a heading, so a section runs through it and both operations remove it with the rest. append, prepend and replace-section write content in the note\'s own line ending (CRLF or LF). Use read-note with outline: true to see a note\'s headings.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -636,9 +665,10 @@ const TOOL_DEFINITIONS = [
         taskText:      { type: 'string', description: 'Exact checkbox text after the [ ]/[x] marker (toggle-checkbox only)' },
         checked:       { type: 'boolean', description: 'Explicit checkbox state (toggle-checkbox only); omit to flip the current state' },
         occurrence:    { type: 'integer', description: 'Disambiguates when heading/taskText matches more than once (1-based)' },
-        expectedMtime: { type: 'string', description: 'Optional ISO 8601 mtime from a prior read-note, list-notes or list-files call; the edit is refused if the note has changed since' },
+        expectedMtime: { type: 'string', description: 'The Last-Modified value from read-note; the edit is refused if the note has changed since' },
+        expectedHash:  { type: 'string', description: 'The Read-Hash value from read-note. replace needs the hash of a whole-note read. replace-section and delete-section take the hash of a read of that heading, or of the whole note. append, prepend and toggle-checkbox take the hash of the whole note or of any one section.' },
       },
-      required: ['vault', 'filename', 'operation'],
+      required: ['vault', 'filename', 'operation', 'expectedMtime', 'expectedHash'],
     },
   },
   {
@@ -2102,9 +2132,10 @@ async function route(req, res, url, sid) {
       const content = await libReadNote(absPath);
       const stat = await fs.stat(absPath);
       const lastModified = { type: 'text', text: `Last-Modified: ${formatMtime(stat)}` };
-      const reply = (text) => sendSse(res, 200, sid, [{ jsonrpc: '2.0', id: msgId, result: {
-        content: [{ type: 'text', text }, lastModified],
+      const reply = (text, ...more) => sendSse(res, 200, sid, [{ jsonrpc: '2.0', id: msgId, result: {
+        content: [{ type: 'text', text }, lastModified, ...more],
       } }]);
+      const replyRead = (text) => reply(text, { type: 'text', text: `Read-Hash: ${readHash(text)}` });
       if (wantsOutline) {
         const o = outlineSections(content);
         const count = o.headings.length === 0 ? 'no headings' : `${o.headings.length} heading${o.headings.length === 1 ? '' : 's'}`;
@@ -2123,7 +2154,7 @@ async function route(req, res, url, sid) {
             ? `${base} Call read-note with outline: true and read one of its sub-sections by heading instead.`
             : `${base} It has no sub-sections to read instead, so it cannot be read through read-note unless "readNoteMaxChars" in the server's config file is raised.`);
         }
-        return reply(section);
+        return replyRead(section);
       }
       if (content.length > READ_NOTE_MAX_CHARS) {
         const base = `Note is ${content.length} characters, which exceeds the ${READ_NOTE_MAX_CHARS}-character read limit: ${relPath}.`;
@@ -2132,7 +2163,7 @@ async function route(req, res, url, sid) {
           ? `${base} Call read-note with outline: true to list its sections, then call it again with heading (and occurrence, if the heading repeats) to read one.`
           : `${base} It has no headings to read it in parts by, so it cannot be read through read-note unless "readNoteMaxChars" in the server's config file is raised.`);
       }
-      return reply(content);
+      return replyRead(content);
     } catch (err) {
       return toolErr(res, sid, msgId, err.message.replaceAll(vault.path + '/', ''));
     }
@@ -2174,33 +2205,49 @@ async function route(req, res, url, sid) {
       return toolErr(res, sid, msgId, `heading is required for ${op}`);
     if (op === 'toggle-checkbox' && !args.taskText)
       return toolErr(res, sid, msgId, 'taskText is required for toggle-checkbox');
+    if (args.content !== undefined && typeof args.content !== 'string')
+      return toolErr(res, sid, msgId, 'content must be a string');
+    // What read-note will not show cannot be edited either: whether a hash matched would
+    // confirm a guess at the content.
+    if (!isNoteFile(relPath) && isBinaryReadDenied(vault.denyBinaryPaths, relPath)) {
+      return toolErr(res, sid, msgId, `Reading is restricted for '${relPath}'`);
+    }
     const absPath = path.join(vault.path, relPath);
     try {
-      if (args.expectedMtime !== undefined) await assertUnmodified(absPath, args.expectedMtime);
+      await assertUnmodified(absPath, args.expectedMtime);
+      const existing = await libReadNote(absPath);
+      assertWasRead(existing, op, args);
+      let updated;
       if (op === 'replace') {
-        await libWriteNote(absPath, args.content ?? '');
+        updated = args.content ?? '';
       } else if (op === 'replace-section') {
-        const existing = await libReadNote(absPath);
-        const updated = replaceSection(existing, args.heading, args.content ?? '', args.occurrence);
-        await libWriteNote(absPath, updated);
+        updated = replaceSection(existing, args.heading, args.content ?? '', args.occurrence);
       } else if (op === 'delete-section') {
-        const existing = await libReadNote(absPath);
-        const updated = deleteSection(existing, args.heading, args.occurrence);
-        await libWriteNote(absPath, updated);
+        updated = deleteSection(existing, args.heading, args.occurrence);
       } else if (op === 'toggle-checkbox') {
-        const existing = await libReadNote(absPath);
-        const updated = toggleCheckbox(existing, args.taskText, args.checked, args.occurrence);
-        await libWriteNote(absPath, updated);
+        updated = toggleCheckbox(existing, args.taskText, args.checked, args.occurrence);
       } else {
-        const existing = await libReadNote(absPath);
         // The new text takes the note's own line ending. A note with no line break has none to
         // follow (an empty note, or a single line), so the text is written as it was sent.
         const given = args.content ?? '';
         const newContent = existing.includes('\n') ? toLineEnding(given, detectLineEnding(existing)) : given;
-        const updated = op === 'append' ? existing + newContent : newContent + existing;
-        await libWriteNote(absPath, updated);
+        updated = op === 'append' ? existing + newContent : newContent + existing;
       }
-      return toolOk(res, sid, msgId, `Edited (${op}): ${relPath}`);
+      if (updated === existing) return toolOk(res, sid, msgId, `No change (${op}): ${relPath}`);
+      // Kept only once the edit is known to apply, and before the note is touched: if the copy
+      // fails, so does the edit.
+      const previous = await copyToTrash(absPath, vault.path);
+      try {
+        await libWriteNote(absPath, updated);
+      } catch (err) {
+        // A copy of a note that is still whole is not wanted. A note the failed write has
+        // damaged has only the copy, so the error names it.
+        const [now, kept] = await Promise.all([absPath, previous].map(p => fs.readFile(p).catch(() => null)));
+        if (now && kept && now.equals(kept)) await fs.unlink(previous).catch(() => {});
+        else err.message += `. Previous version: ${path.relative(vault.path, previous)}`;
+        throw err;
+      }
+      return toolOk(res, sid, msgId, `Edited (${op}): ${relPath}. Previous version: ${path.relative(vault.path, previous)}`);
     } catch (err) {
       return toolErr(res, sid, msgId, err.message.replaceAll(vault.path + '/', ''));
     }

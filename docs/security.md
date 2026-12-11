@@ -96,7 +96,8 @@ outside the vault, and applies `denyPaths` and `denyBinaryPaths` to the target.
 The other tools, including `read-note`, judge a path as the client gives it and
 read through a link. If the process user can read the target, a connected client
 can read it with `read-note` by way of a symlink in the vault, whatever the deny
-lists say. Don't put symlinks to sensitive files inside a served vault.
+lists say. `edit-note` also copies the content behind a link into `.trash` as an
+ordinary file. Don't put symlinks to sensitive files inside a served vault.
 
 Other protections that apply to every request:
 
@@ -110,6 +111,10 @@ Other protections that apply to every request:
 - Writes can carry an
   [`expectedMtime`](tools#avoiding-overwrites-with-expectedmtime) precondition
   so an edit never silently overwrites a change made in between.
+- `edit-note` requires that precondition and a
+  [read hash](tools#reading-before-editing-with-expectedhash) from `read-note`,
+  and copies the previous version to `.trash`. The hash guards against careless
+  overwrites: a client that already has the text can compute it.
 
 ### `fetch-file`
 

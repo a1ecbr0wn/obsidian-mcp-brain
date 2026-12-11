@@ -24,9 +24,9 @@ second is its display title, the phrase a client can show a person instead.
 | `changed-notes` | Recently changed notes | List notes modified in the last 7 days, or since a provided timestamp |
 | `list-vaults` | List vaults | List all configured vaults |
 | `get-setup-status` | Get setup status | List the companion skills and agents, the server version, and how to install them on each Claude surface |
-| `read-note` | Read note | Read a note's content and last-modified timestamp |
+| `read-note` | Read note | Read a note's content, last-modified timestamp and read hash |
 | `create-note` | Create note | Create a new note. Fails if it already exists |
-| `edit-note` | Edit note | Edit a note: append, prepend, replace, replace or delete the content under a heading, or toggle a checkbox |
+| `edit-note` | Edit note | Edit a note: append, prepend, replace, replace or delete the content under a heading, or toggle a checkbox. Needs the timestamp and hash from `read-note`, and keeps the previous version in `.trash` |
 | `delete-note` | Delete note | Delete a note, moving it to `.trash` by default (under a name that carries the time; see [Emptying `.trash`](configuration#emptying-trash)) |
 | `move-note` | Move note | Move or rename a note, rewriting all vault-wide wikilinks to the old path |
 | `create-file` | Create file | Create a new file of any type (an image, a PDF, a `.md` note) from base64-encoded content. Fails if it already exists |
@@ -202,7 +202,9 @@ says how to read it in parts. It takes two extra parameters, named like
 
 `outline` and `heading` can't be used together, `occurrence` needs a `heading`,
 and both need a `.md` note. The outline is not subject to the size limit. Both
-results carry the `Last-Modified:` timestamp, as a whole-note read does.
+results carry the `Last-Modified:` timestamp, as a whole-note read does. A
+`heading` read also gives the `Read-Hash:` of that section; the outline gives no
+hash.
 
 Headings inside fenced code blocks are ignored, and notes with Windows (CRLF)
 line endings work the same as any other. A line that is only `#` characters and
@@ -212,12 +214,13 @@ removes it too.
 
 ### Avoiding overwrites with `expectedMtime`
 
-Every tool that writes to an existing file accepts an optional `expectedMtime`:
+Every tool that writes to an existing file accepts `expectedMtime`:
 the ISO 8601 last-modified timestamp you got back earlier from `read-note` or
 `list-notes`. Pass it on a later write and the server refuses the write,
 changing nothing, if the file has been modified since. The error tells you both
 the timestamp you expected and the current one, so you know to read the note
-again.
+again. `edit-note` and `replace-file` require it; for the other tools it is
+optional.
 
 It is a compare-and-swap check, not a lock. It catches "I read this note a while
 ago and something else has touched it since". A client that reads, decides, then
@@ -225,9 +228,9 @@ writes back should always pass it, otherwise an edit made in between is silently
 overwritten.
 
 ```text
-read-note  -> note content + Last-Modified: 2026-09-20T10:15:00.000Z
+read-note   -> note content + Last-Modified: 2026-09-20T10:15:00.000Z
 ...decide what to change...
-edit-note  -> { operation: "replace", content: "...", expectedMtime: "2026-09-20T10:15:00.000Z" }
+delete-note -> { filename: "old.md", expectedMtime: "2026-09-20T10:15:00.000Z" }
 ```
 
 It applies to `edit-note` (all operations), `delete-note`, `move-note`,
@@ -243,6 +246,36 @@ all.
 It doesn't apply to `create-note`, `create-file` or `fetch-file`,
 which already fail if the destination exists, or to `rename-tag`, which sweeps
 the whole vault.
+
+### Reading before editing with `expectedHash`
+
+Every `edit-note` call needs `expectedMtime` and `expectedHash`, the
+`Last-Modified:` and `Read-Hash:` values that `read-note` returns:
+
+```text
+read-note  -> note content + Last-Modified: ... + Read-Hash: 3f9a...
+edit-note  -> { operation: "replace", content: "...", expectedMtime: "...", expectedHash: "3f9a..." }
+```
+
+A whole-note read gives the hash of the note, and a `heading` read the hash of
+that section:
+
+| Operation | `expectedHash` accepted |
+| --- | --- |
+| `replace` | The note's |
+| `replace-section`, `delete-section` | That section's, or the note's |
+| `append`, `prepend`, `toggle-checkbox` | The note's, or any section's |
+
+`read-note` returns this value; it is not the SHA-256 that `read-file` reports.
+It guards against editing text that hasn't been read, and is not an access
+control. A note too long to read whole can't be overwritten with `replace`. If
+none of its sections can be read either, because it has no headings or they are
+all too long, `edit-note` can't change it.
+
+Each edit that changes a note first copies it as it was to the vault's
+`.trash`, and the result names the copy. If the copy can't be made, the note
+is not changed. The copies are removed as described in [Emptying
+`.trash`](configuration#emptying-trash).
 
 ### `fetch-file`
 

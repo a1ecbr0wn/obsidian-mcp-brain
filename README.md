@@ -348,24 +348,22 @@ vault without denied folders, or leave the tool unused.
 
 ### Write preconditions (`expectedMtime`)
 
-Every tool that writes to an existing file accepts an optional `expectedMtime`:
+Every tool that writes to an existing file accepts `expectedMtime`:
 the ISO 8601 last-modified timestamp you previously got back from `read-note` or
 `list-notes`. Pass it back on a later write and the server refuses the write —
 with no changes made — if the file's mtime has moved since, telling you both the
 timestamp you expected and its actual current one so you know to re-read and
 retry.
 
+`edit-note` and `replace-file` require it; for the other tools it is optional.
 This is a compare-and-swap check, not a lock: it's meant to catch "I read this
 note a while ago, and something else touched it since," not to serialize
-concurrent writers. It's optional so existing callers are unaffected, but a
-client following a read-then-write pattern (read a note, decide what to change,
-write it back) should always pass it — otherwise an edit made by something else
-in between is silently overwritten.
+concurrent writers.
 
 ```text
-read-note  → note content + Last-Modified: 2026-09-20T10:15:00.000Z
+read-note   → note content + Last-Modified: 2026-09-20T10:15:00.000Z
 ...decide what to change...
-edit-note  → { operation: "replace", content: "...", expectedMtime: "2026-09-20T10:15:00.000Z" }
+delete-note → { filename: "old.md", expectedMtime: "2026-09-20T10:15:00.000Z" }
 ```
 
 Applies to: `edit-note` (all operations), `delete-note`, `move-note` (checked
@@ -379,6 +377,15 @@ in the batch is written, so the batch either applies wholly or not at all.
 Not applicable to `create-note`, `create-file`, or `fetch-file`,
 which already fail if the destination exists, nor to `rename-tag`, which sweeps
 the whole vault rather than targeting one file.
+
+### Reading before editing
+
+Every `edit-note` call needs `expectedMtime` and `expectedHash`: the
+`Last-Modified:` and `Read-Hash:` values that `read-note` returns. `replace`
+needs the hash of a whole-note read; the other operations also take the hash of
+a `heading` read (see the [tools
+page](https://brain.a1ecbr0wn.com/tools#reading-before-editing-with-expectedhash)).
+The note as it was is copied to `.trash` before each edit.
 
 ### edit-note operations
 
@@ -722,9 +729,9 @@ as one for `upload-file.sh`.
 | `changed-notes` | List notes modified in the last 7 days, or since a provided timestamp |
 | `list-vaults` | List all configured vaults |
 | `get-setup-status` | List the companion skills and agents, the server version, and how to install them on each Claude surface |
-| `read-note` | Read a note's content and last-modified timestamp |
+| `read-note` | Read a note's content, last-modified timestamp and read hash |
 | `create-note` | Create a new note. Fails if it already exists |
-| `edit-note` | Edit a note: append, prepend, replace, replace/delete the content under a heading, or toggle a checkbox |
+| `edit-note` | Edit a note: append, prepend, replace, replace/delete the content under a heading, or toggle a checkbox; keeps the previous version in `.trash` |
 | `delete-note` | Delete a note, moving it to `.trash` by default |
 | `move-note` | Move or rename a note, rewriting all vault-wide wikilinks to the old path |
 | `create-file` | Create a new file of any type (an image, a PDF, a `.md` note) from base64-encoded content. Fails if it already exists |

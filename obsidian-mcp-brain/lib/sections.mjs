@@ -140,6 +140,10 @@ function contentEndLine(lines, h) {
   return end;
 }
 
+/**
+ * The text of lines h.line through `end` (1-based, inclusive), joined with LF, without a
+ * carriage return left on the last line.
+ */
 function sectionText(lines, h, end) {
   return stripCr(lines.slice(h.line - 1, end).join('\n'));
 }
@@ -147,10 +151,10 @@ function sectionText(lines, h, end) {
 /**
  * Replaces the content under the heading matching `heading` (exact text) with `newBody`,
  * leaving the heading line itself untouched. The replaced span runs from immediately after
- * the heading line up to (but not including) the next heading of the same or shallower
- * level, or end of file. The blank lines that separated the section from what follows are
- * kept, and trailing newlines in `newBody` are ignored, so the result does not depend on
- * whether the caller ended its text with one. A `newBody` of only white space clears the
+ * the heading line to the section's last non-blank line, which is the last line before the
+ * next heading of the same or shallower level, or end of file. The blank lines after that
+ * line are kept, and trailing newlines in `newBody` are ignored, so the result does not depend
+ * on whether the caller ended its text with one. A `newBody` of only white space clears the
  * section. `newBody` is written with the note's own line ending.
  *
  * Throws if `heading` matches no heading, or matches more than one and no `occurrence`
@@ -206,8 +210,9 @@ export function deleteSection(content, heading, occurrence) {
 /**
  * Returns the section a heading names: the heading line and everything under it up to the
  * next heading of the same or shallower level, sub-sections included, without the blank
- * lines that follow it. This is the extent replaceSection and deleteSection work on, except that
- * they also account for those blank lines (replaceSection keeps them, deleteSection removes them).
+ * lines that follow it. replaceSection replaces this extent and keeps the blank lines after
+ * it; deleteSection removes the heading line and everything up to the next heading, blank
+ * lines included.
  *
  * Throws like replaceSection when the heading is unknown or ambiguous.
  * @returns {string}
@@ -219,9 +224,19 @@ export function readSection(content, heading, occurrence) {
 }
 
 /**
+ * Every section of a note, each exactly as readSection returns it.
+ * @returns {string[]}
+ */
+export function sectionTexts(content) {
+  const lines = content.split('\n');
+  return findHeadings(content).map(h => sectionText(lines, h, contentEndLine(lines, h)));
+}
+
+/**
  * Lists a note's headings with what a reader needs to choose one: its level, where it is,
  * how large the section is (sub-sections included), and which occurrence of that text it is.
- * `chars` is the length readSection returns for the same heading.
+ * The result's `chars` and `lines` are the note's total length and line count; each heading's
+ * `chars` is the length readSection returns for that heading.
  * @returns {{chars: number, lines: number, headings: Array<{text: string, level: number,
  *   line: number, endLine: number, chars: number, occurrence: number, total: number}>}}
  */

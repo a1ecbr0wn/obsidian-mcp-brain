@@ -4,7 +4,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { trashName, trashDestination, moveToTrash, purgeTrash, purgeVaults } from '../lib/trash.mjs';
+import { trashName, trashDestination, moveToTrash, copyToTrash, purgeTrash, purgeVaults } from '../lib/trash.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -113,6 +113,28 @@ describe('with a vault', () => {
       await fs.symlink(target, link);
       const dest = await moveToTrash(link, vault);
       assert.ok((await fs.lstat(dest)).isSymbolicLink());
+      assert.equal(await exists(link), false);
+      assert.equal(await fs.readFile(target, 'utf8'), 'target');
+    });
+
+    it('loses nothing when links and files of the same name are trashed together', async () => {
+      const target = await put('target.txt', 'target');
+      for (let round = 0; round < 50; round++) {
+        const sources = await Promise.all(Array.from({ length: 10 }, async (_, i) => {
+          const file = path.join(vault, `r${round}-${i}`, 'same.md');
+          await fs.mkdir(path.dirname(file));
+          if (i % 2) await fs.symlink(target, file);
+          else await fs.writeFile(file, `content ${i}`);
+          return file;
+        }));
+        const dests = await Promise.all(sources.map(file => moveToTrash(file, vault)));
+        assert.equal(new Set(dests).size, sources.length);
+        for (const [i, dest] of dests.entries()) {
+          assert.equal(await exists(sources[i]), false);
+          if (i % 2) assert.equal(await fs.readlink(dest), target);
+          else assert.equal(await fs.readFile(dest, 'utf8'), `content ${i}`);
+        }
+      }
       assert.equal(await fs.readFile(target, 'utf8'), 'target');
     });
 
@@ -353,5 +375,36 @@ describe('with a vault', () => {
       assert.deepEqual(r.seen.logErr, ['trash purge of bad failed: .trash is not a real folder']);
       assert.equal(await exists(good), false);
     });
+  });
+});
+
+describe('copyToTrash', () => {
+  let vault;
+  beforeEach(async () => { vault = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-copy-')); });
+  afterEach(async () => { await fs.rm(vault, { recursive: true, force: true }); });
+
+  it('copies byte for byte under a timestamped name and leaves the file in place', async () => {
+    const file = path.join(vault, 'note.md');
+    const bytes = Buffer.from([0x23, 0x0d, 0x0a, 0xff, 0x00]);
+    await fs.writeFile(file, bytes);
+    const copy = await copyToTrash(file, vault);
+    assert.match(path.relative(vault, copy), /^\.trash[/\\]note_\d{13}\.md$/);
+    assert.deepEqual(await fs.readFile(copy), bytes);
+    assert.deepEqual(await fs.readFile(file), bytes);
+  });
+
+  it('never overwrites when copies are made together', async () => {
+    const file = path.join(vault, 'note.md');
+    await fs.writeFile(file, 'x');
+    const copies = await Promise.all(Array.from({ length: 20 }, () => copyToTrash(file, vault)));
+    assert.equal(new Set(copies).size, 20);
+    assert.equal((await fs.readdir(path.join(vault, '.trash'))).length, 20);
+  });
+
+  it('refuses when .trash is not a real folder', async () => {
+    const file = path.join(vault, 'note.md');
+    await fs.writeFile(file, 'x');
+    await fs.writeFile(path.join(vault, '.trash'), 'in the way');
+    await assert.rejects(copyToTrash(file, vault), /not a real folder/);
   });
 });

@@ -1,8 +1,9 @@
 // The vault's .trash folder: how the server names and moves what it puts there, and how it
 // empties the folder of what has been there too long. A file the server trashes is named
 // `<stem>_<epoch milliseconds><ext>`, so no two files collide and the name says when it was
-// trashed. That time is for people: how long a file has been in .trash is judged by its ctime
-// (see purgeTrash), because a name can be anything.
+// trashed. That time is for people. How long a file has been in .trash is judged by the latest of
+// its ctime, the ctime of the folders it sits in below .trash, and the time in its name (see
+// purgeTrash), because a name alone can be anything.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -35,7 +36,8 @@ function truncateBytes(text, maxBytes) {
 /**
  * The name a file gets in .trash: its stem, an underscore, the time in epoch milliseconds, and
  * its own extension (a note keeps `.md`, `foo.excalidraw.md` becomes `foo.excalidraw_<ms>.md`).
- * A stem too long for the whole name to fit in 255 bytes is cut short.
+ * An extension over 64 bytes is treated as none, and a stem too long for the whole name to fit
+ * in 255 bytes is cut short.
  * @param {string} fileName - The file's base name.
  * @param {number} time - Epoch milliseconds.
  * @returns {string}
@@ -49,7 +51,8 @@ export function trashName(fileName, time) {
 }
 
 /**
- * The time (epoch milliseconds) in a name trashName made.
+ * The time (epoch milliseconds) at the end of a trashed file's stem, or the current time if the
+ * stem has none.
  * @param {string} trashedPath - A path in .trash.
  * @returns {number}
  */
@@ -123,7 +126,10 @@ export async function trashDestination(absPath, vaultPath, now = Date.now()) {
 /**
  * Moves a file into .trash without ever replacing a file that is already there: the file is
  * hard-linked to its new name (which fails if the name exists, and the next name is tried) and
- * the old name removed. On a filesystem without hard links it falls back to a plain rename.
+ * the old name removed, but only if it still refers to that file. A symbolic link is recreated
+ * at its new name with fs.symlink, which is exclusive in the same way, and the old link removed;
+ * its target is not touched. Where a hard link is refused (for example on a filesystem without
+ * them) it falls back to a rename, after checking the name is still free.
  * @param {string} absPath - Absolute path of the file to trash.
  * @param {string} vaultPath - Absolute path of the vault root.
  * @returns {Promise<string>} Absolute path the file now has in .trash.
@@ -133,10 +139,16 @@ export async function moveToTrash(absPath, vaultPath) {
   // Each retry starts after the name that was just taken, not from the clock again, or files
   // trashed together would keep choosing the same names.
   let time = Date.now();
+  // macOS follows a symbolic link when hard-linking it, which would put the target in .trash
+  // and leave the link where it is. A link is made again at the new name instead, which also
+  // fails if the name exists.
+  const original = await fs.lstat(absPath);
+  const isLink = original.isSymbolicLink();
   for (let attempt = 0; attempt < 1000; attempt++) {
     const dest = await trashDestination(absPath, vaultPath, time);
     try {
-      await fs.link(absPath, dest);
+      if (isLink) await fs.symlink(await fs.readlink(absPath), dest);
+      else await fs.link(absPath, dest);
     } catch (err) {
       if (err.code === 'EEXIST') {
         time = timeOfName(dest) + 1;
@@ -158,14 +170,43 @@ export async function moveToTrash(absPath, vaultPath) {
     try {
       // If another process put a different file at the old name since the link was made, that
       // file is not the one being trashed and stays.
-      const [now, linked] = await Promise.all([fs.lstat(absPath), fs.lstat(dest)]);
-      if (now.ino === linked.ino && now.dev === linked.dev) await fs.unlink(absPath);
+      const [now, made] = await Promise.all([fs.lstat(absPath), fs.lstat(dest)]);
+      const same = isLink ? original : made;
+      if (now.ino === same.ino && now.dev === same.dev) await fs.unlink(absPath);
     } catch (err) {
       if (err.code === 'ENOENT') return dest;
       await fs.unlink(dest).catch(() => {});
       throw err;
     }
     return dest;
+  }
+  throw new Error('no free name in .trash');
+}
+
+/**
+ * Copies a file into .trash, byte for byte, without ever replacing a file that is already there.
+ * The file stays where it is, and a partly written copy is removed. Used to keep the previous
+ * version of a note that is about to be edited.
+ * @param {string} absPath - Absolute path of the file to copy.
+ * @param {string} vaultPath - Absolute path of the vault root.
+ * @returns {Promise<string>} Absolute path of the copy in .trash.
+ * @throws {Error} If .trash is not a real folder, or the file cannot be copied.
+ */
+export async function copyToTrash(absPath, vaultPath) {
+  let time = Date.now();
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const dest = await trashDestination(absPath, vaultPath, time);
+    try {
+      await fs.copyFile(absPath, dest, fs.constants.COPYFILE_EXCL);
+      return dest;
+    } catch (err) {
+      if (err.code === 'EEXIST') {
+        time = timeOfName(dest) + 1;
+        continue;
+      }
+      await fs.unlink(dest).catch(() => {}); // part of a copy is not a version of anything
+      throw err;
+    }
   }
   throw new Error('no free name in .trash');
 }
@@ -270,7 +311,8 @@ export async function purgeTrash({ vaultPath, maxAgeDays, now = Date.now(), onRe
 const printable = (value) => String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
 
 /**
- * Runs purgeTrash on every vault whose trashRetentionDays is above 0, reporting what it did:
+ * Runs purgeTrash on every vault whose trashRetentionDays is above 0 (0 keeps files for ever, so
+ * those vaults are skipped), reporting what it did:
  * `audit('trash-purged', …)` for each file removed, `audit('trash-purge', …)` for a vault where
  * anything was removed or failed, and one `log` line per vault per run. Never throws: a vault
  * whose .trash cannot be purged is reported with `logErr` and the others still run.

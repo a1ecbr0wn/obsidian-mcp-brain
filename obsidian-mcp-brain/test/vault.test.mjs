@@ -626,9 +626,11 @@ describe('resolveWikilink', () => {
     assert.deepEqual(await resolveWikilink(vault, 'Shout', []), ['Shout.MD']);
   });
 
-  it('reports x.md and x.MD together as ambiguous', async () => {
+  it('reports x.md and x.MD together as ambiguous', async (t) => {
     await fs.writeFile(path.join(vault, 'twin.md'), '# a\n');
     await fs.writeFile(path.join(vault, 'twin.MD'), '# b\n');
+    const twins = (await fs.readdir(vault)).filter(n => n.toLowerCase() === 'twin.md');
+    if (twins.length < 2) return t.skip('this filesystem ignores case, so the two names are one file');
     const results = await resolveWikilink(vault, 'twin', []);
     assert.equal(results.length, 2, results.join(', '));
   });

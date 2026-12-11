@@ -1,9 +1,9 @@
 /**
  * Integration tests for native tool handlers.
- * Spawns the server HTTP server with a temp vault.
- * Sends real HTTP POST requests and asserts on SSE responses.
+ * Writes a config file for a temp vault, spawns the server with CONFIG_PATH pointing at it, and
+ * sends real HTTP POST requests and asserts on SSE responses.
  *
- * DENY_PATHS=private is set so access-control paths can be tested alongside
+ * The config's denyPaths lists DENY_DIR, so access-control paths can be tested alongside
  * normal paths (which use projects/, inbox/, etc.).
  */
 
@@ -17,6 +17,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { readHash } from '../lib/preconditions.mjs';
 import { COMPANIONS, SETUP_INSTRUCTIONS, setupStatusText } from '../lib/companions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,6 +49,7 @@ async function writeVaultNote(relPath, content) {
  * Sends a POST request to /mcp and returns the response.
  * @param {object} body - Request body as JSON object.
  * @param {string} [sid] - Optional session ID header (mcp-session-id).
+ * @param {number} [port] - Port of the server to send to; defaults to PORT.
  * @returns {Promise<{status: number, headers: object, msgs: object[]}>} Status code, response headers, and parsed SSE messages.
  */
 async function post(body, sid, port = PORT) {
@@ -83,6 +85,7 @@ async function post(body, sid, port = PORT) {
 
 /**
  * Initializes an MCP session via the /mcp endpoint.
+ * @param {number} [port] - Port of the server to initialize on; defaults to PORT.
  * @returns {Promise<string>} The session ID from the mcp-session-id response header.
  */
 async function initSession(port = PORT) {
@@ -97,7 +100,8 @@ async function initSession(port = PORT) {
 }
 
 /**
- * Calls a native MCP tool with the given arguments.
+ * Calls a native MCP tool with the given arguments, in a new session. Throws unless the answer
+ * is exactly one SSE message.
  * @param {string} name - Tool name to invoke.
  * @param {object} args - Tool arguments (vault name is prepended automatically).
  * @returns {Promise<object>} The MCP result object from the tool call.
@@ -110,6 +114,24 @@ async function callTool(name, args) {
   }, sid);
   assert.equal(r.msgs.length, 1, `${name}: expected exactly one SSE message`);
   return r.msgs[0].result;
+}
+
+/**
+ * Calls edit-note as a caller that has just read the note: expectedMtime and expectedHash are
+ * taken from the file on disk, unless the arguments give their own. For a note that does not
+ * exist, placeholder values are sent.
+ * @param {object} args - edit-note arguments.
+ * @returns {Promise<object>} The MCP result object from the tool call.
+ */
+async function editNote(args) {
+  const abs = path.join(vaultDir, args.folder ?? '', args.filename);
+  let expectedMtime = '2026-01-01T00:00:00.000Z';
+  let expectedHash = '0'.repeat(64);
+  try {
+    expectedMtime = (await fs.stat(abs)).mtime.toISOString();
+    expectedHash = readHash(await fs.readFile(abs, 'utf8'));
+  } catch { /* a missing note: the placeholders stand */ }
+  return callTool('edit-note', { expectedMtime, expectedHash, ...args });
 }
 
 // ── global setup / teardown ───────────────────────────────────────────────
@@ -915,7 +937,7 @@ describe('read-note sections', () => {
       const text = line.split(' | ').slice(3).join(' | ').replace(/^#+ /, '');
       const read = await callTool('read-note', { folder: 'sections', filename: 'note.md', heading: text });
       assert.equal(read.content[0].text, '## One\nfirst');
-      const edit = await callTool('edit-note', { folder: 'sections', filename: 'note.md', operation: 'replace-section', heading: text, content: 'first' });
+      const edit = await editNote({ folder: 'sections', filename: 'note.md', operation: 'replace-section', heading: text, content: 'first' });
       assert.ok(!edit.isError, JSON.stringify(edit));
     });
 
@@ -1033,7 +1055,15 @@ describe('edit-note section wording (#30)', () => {
   });
 });
 
-/** Size the outline should report for a heading, worked out from the note's text. */
+/**
+ * The character length of a heading's section, computed from the note's raw text: from the
+ * heading line to the next heading of the same or higher level (or the end of the note), with
+ * trailing blank lines dropped.
+ * @param {string} note - The whole note.
+ * @param {string} heading - Heading text, without the leading # characters.
+ * @param {number} occurrence - 1-based index among headings with that text.
+ * @returns {number}
+ */
 function outlineChars(note, heading, occurrence) {
   const lines = note.split('\n');
   const heads = lines.map((l, i) => ({ l, i })).filter(({ l }) => /^#{1,6} /.test(l));
@@ -1099,7 +1129,7 @@ describe('edit-note', () => {
 
   it('appends content', async () => {
     await writeVaultNote('editable/append-test.md', 'line one\n');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'append-test.md', operation: 'append', content: 'line two\n' });
+    const result = await editNote({ folder: 'editable', filename: 'append-test.md', operation: 'append', content: 'line two\n' });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/append-test.md'), 'utf8');
     assert.equal(content, 'line one\nline two\n');
@@ -1107,7 +1137,7 @@ describe('edit-note', () => {
 
   it('prepends content', async () => {
     await writeVaultNote('editable/prepend-test.md', 'existing\n');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'prepend-test.md', operation: 'prepend', content: 'new first\n' });
+    const result = await editNote({ folder: 'editable', filename: 'prepend-test.md', operation: 'prepend', content: 'new first\n' });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/prepend-test.md'), 'utf8');
     assert.equal(content, 'new first\nexisting\n');
@@ -1115,7 +1145,7 @@ describe('edit-note', () => {
 
   it('replaces content', async () => {
     await writeVaultNote('editable/replace-test.md', 'old content');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'replace-test.md', operation: 'replace', content: 'new content' });
+    const result = await editNote({ folder: 'editable', filename: 'replace-test.md', operation: 'replace', content: 'new content' });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/replace-test.md'), 'utf8');
     assert.equal(content, 'new content');
@@ -1124,37 +1154,32 @@ describe('edit-note', () => {
   it('treats absent content as empty string (null guard)', async () => {
     await writeVaultNote('editable/null-content.md', 'base\n');
     // Omit content field — args.content will be undefined
-    const sid = await initSession();
-    const r = await post({
-      jsonrpc: '2.0', id: '2', method: 'tools/call',
-      params: { name: 'edit-note', arguments: { vault: vaultName, folder: 'editable', filename: 'null-content.md', operation: 'append' } },
-    }, sid);
-    const result = r.msgs[0].result;
+    const result = await editNote({ folder: 'editable', filename: 'null-content.md', operation: 'append' });
     assert.ok(!result.isError, 'missing content should not cause an error');
     const content = await fs.readFile(path.join(vaultDir, 'editable/null-content.md'), 'utf8');
     assert.equal(content, 'base\n', 'content should be unchanged when appending empty string');
   });
 
   it('returns isError for invalid operation', async () => {
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'target.md', operation: 'upsert', content: 'x' });
+    const result = await editNote({ folder: 'editable', filename: 'target.md', operation: 'upsert', content: 'x' });
     assert.ok(result.isError);
   });
 
   it('returns isError for a missing note', async () => {
-    const result = await callTool('edit-note', { filename: 'ghost.md', operation: 'append', content: 'x' });
+    const result = await editNote({ filename: 'ghost.md', operation: 'append', content: 'x' });
     assert.ok(result.isError);
   });
 
   it('returns isError when note is in denied path', async () => {
     await writeVaultNote(`${DENY_DIR}/edit-blocked.md`, 'content');
-    const result = await callTool('edit-note', { folder: DENY_DIR, filename: 'edit-blocked.md', operation: 'replace', content: 'x' });
+    const result = await editNote({ folder: DENY_DIR, filename: 'edit-blocked.md', operation: 'replace', content: 'x' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Access denied'));
   });
 
   it('replace-section replaces content under a heading', async () => {
     await writeVaultNote('editable/section-test.md', '# A\nold\n## B\nkeep');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'section-test.md', operation: 'replace-section', heading: 'A', content: 'new' });
+    const result = await editNote({ folder: 'editable', filename: 'section-test.md', operation: 'replace-section', heading: 'A', content: 'new' });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/section-test.md'), 'utf8');
     assert.equal(content, '# A\nnew');
@@ -1162,21 +1187,21 @@ describe('edit-note', () => {
 
   it('replace-section returns isError with heading required for a missing heading param', async () => {
     await writeVaultNote('editable/section-missing-heading.md', '# A\nx');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'section-missing-heading.md', operation: 'replace-section', content: 'new' });
+    const result = await editNote({ folder: 'editable', filename: 'section-missing-heading.md', operation: 'replace-section', content: 'new' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('heading is required'));
   });
 
   it('replace-section returns isError for a heading not found in the note', async () => {
     await writeVaultNote('editable/section-not-found.md', '# A\nx');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'section-not-found.md', operation: 'replace-section', heading: 'Missing', content: 'new' });
+    const result = await editNote({ folder: 'editable', filename: 'section-not-found.md', operation: 'replace-section', heading: 'Missing', content: 'new' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('not found'));
   });
 
   it('replace-section returns isError listing matches for an ambiguous heading', async () => {
     await writeVaultNote('editable/section-ambiguous.md', '# Dup\na\n# Dup\nb');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'section-ambiguous.md', operation: 'replace-section', heading: 'Dup', content: 'new' });
+    const result = await editNote({ folder: 'editable', filename: 'section-ambiguous.md', operation: 'replace-section', heading: 'Dup', content: 'new' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Ambiguous'));
     assert.ok(result.content[0].text.includes('line 1'));
@@ -1185,7 +1210,7 @@ describe('edit-note', () => {
 
   it('replace-section occurrence disambiguates a repeated heading', async () => {
     await writeVaultNote('editable/section-occurrence.md', '# Dup\na\n# Dup\nb');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'section-occurrence.md', operation: 'replace-section', heading: 'Dup', content: 'z', occurrence: 2 });
+    const result = await editNote({ folder: 'editable', filename: 'section-occurrence.md', operation: 'replace-section', heading: 'Dup', content: 'z', occurrence: 2 });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/section-occurrence.md'), 'utf8');
     assert.equal(content, '# Dup\na\n# Dup\nz');
@@ -1193,14 +1218,14 @@ describe('edit-note', () => {
 
   it('replace-section returns isError when note is in denied path', async () => {
     await writeVaultNote(`${DENY_DIR}/section-blocked.md`, '# A\nx');
-    const result = await callTool('edit-note', { folder: DENY_DIR, filename: 'section-blocked.md', operation: 'replace-section', heading: 'A', content: 'y' });
+    const result = await editNote({ folder: DENY_DIR, filename: 'section-blocked.md', operation: 'replace-section', heading: 'A', content: 'y' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Access denied'));
   });
 
   it('toggle-checkbox flips an unchecked box to checked', async () => {
     await writeVaultNote('editable/checkbox-test.md', '- [ ] task one');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'checkbox-test.md', operation: 'toggle-checkbox', taskText: 'task one' });
+    const result = await editNote({ folder: 'editable', filename: 'checkbox-test.md', operation: 'toggle-checkbox', taskText: 'task one' });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/checkbox-test.md'), 'utf8');
     assert.equal(content, '- [x] task one');
@@ -1208,7 +1233,7 @@ describe('edit-note', () => {
 
   it('toggle-checkbox sets an explicit checked state', async () => {
     await writeVaultNote('editable/checkbox-explicit.md', '- [ ] task two');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'checkbox-explicit.md', operation: 'toggle-checkbox', taskText: 'task two', checked: true });
+    const result = await editNote({ folder: 'editable', filename: 'checkbox-explicit.md', operation: 'toggle-checkbox', taskText: 'task two', checked: true });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/checkbox-explicit.md'), 'utf8');
     assert.equal(content, '- [x] task two');
@@ -1216,21 +1241,21 @@ describe('edit-note', () => {
 
   it('toggle-checkbox returns isError with taskText required for a missing taskText param', async () => {
     await writeVaultNote('editable/checkbox-missing-tasktext.md', '- [ ] x');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'checkbox-missing-tasktext.md', operation: 'toggle-checkbox' });
+    const result = await editNote({ folder: 'editable', filename: 'checkbox-missing-tasktext.md', operation: 'toggle-checkbox' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('taskText is required'));
   });
 
   it('toggle-checkbox returns isError for a task not found in the note', async () => {
     await writeVaultNote('editable/checkbox-not-found.md', '- [ ] x');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'checkbox-not-found.md', operation: 'toggle-checkbox', taskText: 'missing' });
+    const result = await editNote({ folder: 'editable', filename: 'checkbox-not-found.md', operation: 'toggle-checkbox', taskText: 'missing' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('not found'));
   });
 
   it('toggle-checkbox returns isError listing matches for ambiguous task text', async () => {
     await writeVaultNote('editable/checkbox-ambiguous.md', '- [ ] dup\n- [x] dup');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'checkbox-ambiguous.md', operation: 'toggle-checkbox', taskText: 'dup' });
+    const result = await editNote({ folder: 'editable', filename: 'checkbox-ambiguous.md', operation: 'toggle-checkbox', taskText: 'dup' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Ambiguous'));
     assert.ok(result.content[0].text.includes('line 1'));
@@ -1239,7 +1264,7 @@ describe('edit-note', () => {
 
   it('toggle-checkbox occurrence disambiguates a repeated task', async () => {
     await writeVaultNote('editable/checkbox-occurrence.md', '- [ ] dup\n- [ ] dup');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'checkbox-occurrence.md', operation: 'toggle-checkbox', taskText: 'dup', occurrence: 2 });
+    const result = await editNote({ folder: 'editable', filename: 'checkbox-occurrence.md', operation: 'toggle-checkbox', taskText: 'dup', occurrence: 2 });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/checkbox-occurrence.md'), 'utf8');
     assert.equal(content, '- [ ] dup\n- [x] dup');
@@ -1247,14 +1272,14 @@ describe('edit-note', () => {
 
   it('toggle-checkbox returns isError when note is in denied path', async () => {
     await writeVaultNote(`${DENY_DIR}/checkbox-blocked.md`, '- [ ] x');
-    const result = await callTool('edit-note', { folder: DENY_DIR, filename: 'checkbox-blocked.md', operation: 'toggle-checkbox', taskText: 'x' });
+    const result = await editNote({ folder: DENY_DIR, filename: 'checkbox-blocked.md', operation: 'toggle-checkbox', taskText: 'x' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Access denied'));
   });
 
   it('delete-section removes the heading and its body', async () => {
     await writeVaultNote('editable/delsection-test.md', '# A\nkeep\n# B\ngone\n# C\nkeep');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'delsection-test.md', operation: 'delete-section', heading: 'B' });
+    const result = await editNote({ folder: 'editable', filename: 'delsection-test.md', operation: 'delete-section', heading: 'B' });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/delsection-test.md'), 'utf8');
     assert.equal(content, '# A\nkeep\n# C\nkeep');
@@ -1262,14 +1287,14 @@ describe('edit-note', () => {
 
   it('delete-section keeps the final newline of the note when it removes the last section', async () => {
     await writeVaultNote('editable/delsection-eof.md', 'intro\n\n# A\nbody\n');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'delsection-eof.md', operation: 'delete-section', heading: 'A' });
+    const result = await editNote({ folder: 'editable', filename: 'delsection-eof.md', operation: 'delete-section', heading: 'A' });
     assert.ok(!result.isError);
     assert.equal(await fs.readFile(path.join(vaultDir, 'editable/delsection-eof.md'), 'utf8'), 'intro\n');
   });
 
   it('replace-section with a body of only white space clears the section', async () => {
     await writeVaultNote('editable/replace-blank.md', '# A\nold\n# B\nkeep\n');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'replace-blank.md', operation: 'replace-section', heading: 'A', content: '  \n\t\n' });
+    const result = await editNote({ folder: 'editable', filename: 'replace-blank.md', operation: 'replace-section', heading: 'A', content: '  \n\t\n' });
     assert.ok(!result.isError);
     assert.equal(await fs.readFile(path.join(vaultDir, 'editable/replace-blank.md'), 'utf8'), '# A\n# B\nkeep\n');
   });
@@ -1286,21 +1311,21 @@ describe('edit-note', () => {
 
   it('delete-section returns isError with heading required for a missing heading param', async () => {
     await writeVaultNote('editable/delsection-missing-heading.md', '# A\nx');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'delsection-missing-heading.md', operation: 'delete-section' });
+    const result = await editNote({ folder: 'editable', filename: 'delsection-missing-heading.md', operation: 'delete-section' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('heading is required'));
   });
 
   it('delete-section returns isError for a heading not found in the note', async () => {
     await writeVaultNote('editable/delsection-not-found.md', '# A\nx');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'delsection-not-found.md', operation: 'delete-section', heading: 'Missing' });
+    const result = await editNote({ folder: 'editable', filename: 'delsection-not-found.md', operation: 'delete-section', heading: 'Missing' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('not found'));
   });
 
   it('delete-section returns isError listing matches for an ambiguous heading', async () => {
     await writeVaultNote('editable/delsection-ambiguous.md', '# Dup\na\n# Dup\nb');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'delsection-ambiguous.md', operation: 'delete-section', heading: 'Dup' });
+    const result = await editNote({ folder: 'editable', filename: 'delsection-ambiguous.md', operation: 'delete-section', heading: 'Dup' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Ambiguous'));
     assert.ok(result.content[0].text.includes('line 1'));
@@ -1309,7 +1334,7 @@ describe('edit-note', () => {
 
   it('delete-section occurrence disambiguates a repeated heading', async () => {
     await writeVaultNote('editable/delsection-occurrence.md', '# Dup\na\n# Dup\nb\n# Z\nkeep');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'delsection-occurrence.md', operation: 'delete-section', heading: 'Dup', occurrence: 2 });
+    const result = await editNote({ folder: 'editable', filename: 'delsection-occurrence.md', operation: 'delete-section', heading: 'Dup', occurrence: 2 });
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/delsection-occurrence.md'), 'utf8');
     assert.equal(content, '# Dup\na\n# Z\nkeep');
@@ -1317,7 +1342,7 @@ describe('edit-note', () => {
 
   it('delete-section returns isError when note is in denied path', async () => {
     await writeVaultNote(`${DENY_DIR}/delsection-blocked.md`, '# A\nx');
-    const result = await callTool('edit-note', { folder: DENY_DIR, filename: 'delsection-blocked.md', operation: 'delete-section', heading: 'A' });
+    const result = await editNote({ folder: DENY_DIR, filename: 'delsection-blocked.md', operation: 'delete-section', heading: 'A' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Access denied'));
   });
@@ -2673,13 +2698,201 @@ describe('remove-frontmatter-field', () => {
   });
 });
 
+// ── edit-note: read proof and previous versions ─────────────────────────────
+
+describe('edit-note read proof (expectedHash)', () => {
+  const NOTE = '# A\nalpha\n- [ ] task\n\n# B\nbeta\n';
+  const OPERATIONS = {
+    'append':          { content: 'x\n' },
+    'prepend':         { content: 'x\n' },
+    'replace':         { content: 'x\n' },
+    'replace-section': { heading: 'A', content: 'x' },
+    'delete-section':  { heading: 'A' },
+    'toggle-checkbox': { taskText: 'task' },
+  };
+  const abs = name => path.join(vaultDir, 'proof', name);
+  const mtimeOf = async name => (await fs.stat(abs(name))).mtime.toISOString();
+  const read = args => callTool('read-note', { folder: 'proof', ...args });
+  const hashIn = result => /^Read-Hash: ([0-9a-f]{64})$/.exec(result.content[2].text)[1];
+  const make = async (name, text = NOTE) => { await writeVaultNote(`proof/${name}`, text); return name; };
+  const call = async (name, operation, extra = {}) => callTool('edit-note', {
+    folder: 'proof', filename: name, operation, ...OPERATIONS[operation], expectedMtime: await mtimeOf(name), ...extra,
+  });
+
+  for (const operation of Object.keys(OPERATIONS)) {
+    it(`${operation} is refused without expectedMtime, without expectedHash, and with a wrong hash`, async () => {
+      const name = await make(`${operation}-refused.md`);
+      const base = { folder: 'proof', filename: name, operation, ...OPERATIONS[operation] };
+      const noMtime = await callTool('edit-note', { ...base, expectedHash: readHash(NOTE) });
+      assert.equal(noMtime.isError, true);
+      assert.match(noMtime.content[0].text, /expectedMtime is required.*read-note/s);
+      const noHash = await callTool('edit-note', { ...base, expectedMtime: await mtimeOf(name) });
+      assert.equal(noHash.isError, true);
+      assert.match(noHash.content[0].text, /expectedHash is required.*read-note/s);
+      const wrong = await call(name, operation, { expectedHash: 'f'.repeat(64) });
+      assert.equal(wrong.isError, true);
+      assert.match(wrong.content[0].text, /expectedHash.*read-note/s);
+      assert.ok(!wrong.content[0].text.includes(readHash(NOTE)), 'the refusal must not give the value away');
+      assert.equal(await fs.readFile(abs(name), 'utf8'), NOTE);
+    });
+
+    it(`${operation} accepts the hash read-note gives for the whole note`, async () => {
+      const name = await make(`${operation}-ok.md`);
+      const expectedHash = hashIn(await read({ filename: name }));
+      const result = await call(name, operation, { expectedHash });
+      assert.ok(!result.isError, result.content[0].text);
+      assert.notEqual(await fs.readFile(abs(name), 'utf8'), NOTE);
+    });
+  }
+
+  it('read-note gives a section its own hash, and outline gives none', async () => {
+    const name = await make('hashes.md');
+    const whole = await read({ filename: name });
+    const section = await read({ filename: name, heading: 'A' });
+    assert.notEqual(hashIn(whole), hashIn(section));
+    assert.equal(hashIn(section), readHash(section.content[0].text));
+    const outline = await read({ filename: name, outline: true });
+    assert.equal(outline.content.length, 2);
+  });
+
+  it('a plain SHA-256 of the note, as read-file reports it, is not accepted', async () => {
+    const name = await make('plain-sha.md');
+    const result = await call(name, 'replace', { expectedHash: crypto.createHash('sha256').update(NOTE).digest('hex') });
+    assert.equal(result.isError, true);
+  });
+
+  it('a section hash authorises its own section, not replace nor another section', async () => {
+    const name = await make('section-scope.md');
+    const expectedHash = hashIn(await read({ filename: name, heading: 'B' }));
+    for (const [operation, extra] of [['replace', {}], ['replace-section', {}], ['delete-section', {}]]) {
+      const refused = await call(name, operation, { ...extra, expectedHash });
+      assert.equal(refused.isError, true, operation);
+    }
+    assert.equal(await fs.readFile(abs(name), 'utf8'), NOTE);
+    const own = await call(name, 'replace-section', { heading: 'B', expectedHash });
+    assert.ok(!own.isError, own.content[0].text);
+  });
+
+  for (const operation of ['append', 'prepend', 'toggle-checkbox']) {
+    it(`${operation} accepts the hash of any section`, async () => {
+      const name = await make(`${operation}-any.md`);
+      const expectedHash = hashIn(await read({ filename: name, heading: 'B' }));
+      const result = await call(name, operation, { expectedHash });
+      assert.ok(!result.isError, result.content[0].text);
+    });
+  }
+
+  it('refuses a file that denyBinaryPaths protects from reading', async () => {
+    await writeVaultNote('protected-bin/secret.sh', '# Config\nvalue\n');
+    const result = await editNote({ folder: 'protected-bin', filename: 'secret.sh', operation: 'append', content: 'x' });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Reading is restricted/);
+    assert.equal(await fs.readFile(path.join(vaultDir, 'protected-bin/secret.sh'), 'utf8'), '# Config\nvalue\n');
+  });
+
+  it('matches a section hash on a CRLF note with a repeated heading', async () => {
+    const name = await make('crlf-repeat.md', '# D\r\none\r\n\r\n# D\r\ntwo\r\n');
+    const expectedHash = hashIn(await read({ filename: name, heading: 'D', occurrence: 2 }));
+    const other = await call(name, 'delete-section', { heading: 'D', occurrence: 1, expectedHash });
+    assert.equal(other.isError, true);
+    const own = await call(name, 'delete-section', { heading: 'D', occurrence: 2, expectedHash });
+    assert.ok(!own.isError, own.content[0].text);
+  });
+
+  it('edit-note and read-note describe the hash', async () => {
+    const sid = await initSession();
+    const r = await post({ jsonrpc: '2.0', id: '9', method: 'tools/list', params: {} }, sid);
+    const tool = name => r.msgs[0].result.tools.find(t => t.name === name);
+    assert.ok(tool('edit-note').inputSchema.required.includes('expectedMtime'));
+    assert.ok(tool('edit-note').inputSchema.required.includes('expectedHash'));
+    assert.match(tool('edit-note').description, /read-note/);
+    assert.match(tool('edit-note').description, /\.trash/);
+    assert.doesNotMatch(tool('edit-note').inputSchema.properties.expectedMtime.description, /Optional/);
+    assert.match(tool('read-note').description, /Read-Hash/);
+  });
+});
+
+describe('edit-note keeps the previous version in .trash', () => {
+  const previousIn = result => /Previous version: (\.trash\/\S+)$/.exec(result.content[0].text)[1];
+  const copiesOf = async stem => (await fs.readdir(path.join(vaultDir, '.trash')).catch(() => []))
+    .filter(n => n.startsWith(`${stem}_`));
+
+  it('keeps a byte-identical, timestamped copy and names it', async () => {
+    const text = '# A\r\nold\r\n';
+    await writeVaultNote('previous/keep-me.md', text);
+    const result = await editNote({ folder: 'previous', filename: 'keep-me.md', operation: 'replace', content: 'new' });
+    const previous = previousIn(result);
+    assert.match(previous, /^\.trash\/keep-me_\d{13}\.md$/);
+    assert.equal(await fs.readFile(path.join(vaultDir, previous), 'utf8'), text);
+    assert.equal(await fs.readFile(path.join(vaultDir, 'previous/keep-me.md'), 'utf8'), 'new');
+  });
+
+  it('keeps every version of edits made in quick succession', async () => {
+    await writeVaultNote('previous/often.md', '0');
+    for (let i = 1; i <= 5; i++) {
+      await editNote({ folder: 'previous', filename: 'often.md', operation: 'append', content: String(i) });
+    }
+    const copies = await copiesOf('often');
+    assert.equal(copies.length, 5);
+  });
+
+  it('leaves nothing in .trash when the write fails', { skip: process.getuid?.() === 0 }, async () => {
+    await writeVaultNote('previous/read-only.md', 'original');
+    await fs.chmod(path.join(vaultDir, 'previous/read-only.md'), 0o444);
+    const result = await editNote({ folder: 'previous', filename: 'read-only.md', operation: 'replace', content: 'x' });
+    assert.equal(result.isError, true);
+    assert.deepEqual(await copiesOf('read-only'), []);
+  });
+
+  it('refuses content that is not a string, leaving nothing in .trash', async () => {
+    await writeVaultNote('previous/not-text.md', 'original');
+    const result = await editNote({ folder: 'previous', filename: 'not-text.md', operation: 'replace', content: 5 });
+    assert.equal(result.isError, true);
+    assert.deepEqual(await copiesOf('not-text'), []);
+  });
+
+  it('keeps no copy and leaves the note alone when nothing changes', async () => {
+    await writeVaultNote('previous/same.md', '- [x] done\n');
+    const before = (await fs.stat(path.join(vaultDir, 'previous/same.md'))).mtimeMs;
+    const result = await editNote({ folder: 'previous', filename: 'same.md', operation: 'toggle-checkbox', taskText: 'done', checked: true });
+    assert.ok(!result.isError);
+    assert.match(result.content[0].text, /^No change/);
+    assert.equal((await fs.stat(path.join(vaultDir, 'previous/same.md'))).mtimeMs, before);
+    assert.deepEqual(await copiesOf('same'), []);
+  });
+
+  it('leaves nothing in .trash when the call is refused', async () => {
+    await writeVaultNote('previous/refused.md', '# A\n');
+    const result = await editNote({ folder: 'previous', filename: 'refused.md', operation: 'replace-section', heading: 'Missing', content: 'x' });
+    assert.equal(result.isError, true);
+    assert.deepEqual(await copiesOf('refused'), []);
+  });
+
+  it('refuses the edit, with the note unchanged, when the copy cannot be made', async () => {
+    await writeVaultNote('previous/no-copy.md', 'original');
+    const trash = path.join(vaultDir, '.trash');
+    const aside = path.join(vaultDir, '.trash-aside');
+    await fs.mkdir(trash, { recursive: true });
+    await fs.rename(trash, aside);
+    await fs.writeFile(trash, 'in the way');
+    try {
+      const result = await editNote({ folder: 'previous', filename: 'no-copy.md', operation: 'replace', content: 'x' });
+      assert.equal(result.isError, true);
+      assert.equal(await fs.readFile(path.join(vaultDir, 'previous/no-copy.md'), 'utf8'), 'original');
+    } finally {
+      await fs.rm(trash);
+      await fs.rename(aside, trash);
+    }
+  });
+});
+
 // ── write preconditions (expectedMtime) ─────────────────────────────────────
 
 describe('write preconditions (expectedMtime)', () => {
   it('edit-note succeeds when expectedMtime matches the current mtime', async () => {
     await writeVaultNote('editable/precond-ok.md', 'original');
     const stat = await fs.stat(path.join(vaultDir, 'editable/precond-ok.md'));
-    const result = await callTool('edit-note', {
+    const result = await editNote({
       folder: 'editable', filename: 'precond-ok.md', operation: 'replace', content: 'updated',
       expectedMtime: stat.mtime.toISOString(),
     });
@@ -2692,7 +2905,7 @@ describe('write preconditions (expectedMtime)', () => {
     await writeVaultNote('editable/precond-stale.md', 'original');
     const stat = await fs.stat(path.join(vaultDir, 'editable/precond-stale.md'));
     const stale = new Date(stat.mtime.getTime() - 60_000).toISOString();
-    const result = await callTool('edit-note', {
+    const result = await editNote({
       folder: 'editable', filename: 'precond-stale.md', operation: 'replace', content: 'updated',
       expectedMtime: stale,
     });
@@ -2703,20 +2916,12 @@ describe('write preconditions (expectedMtime)', () => {
   });
 
   it('edit-note reports a precondition failure for a note that no longer exists', async () => {
-    const result = await callTool('edit-note', {
+    const result = await editNote({
       folder: 'editable', filename: 'precond-ghost.md', operation: 'replace', content: 'x',
       expectedMtime: '2026-01-01T00:00:00.000Z',
     });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('no longer exists'));
-  });
-
-  it('omitting expectedMtime preserves current last-write-wins behaviour', async () => {
-    await writeVaultNote('editable/precond-omitted.md', 'original');
-    const result = await callTool('edit-note', { folder: 'editable', filename: 'precond-omitted.md', operation: 'replace', content: 'updated' });
-    assert.ok(!result.isError);
-    const content = await fs.readFile(path.join(vaultDir, 'editable/precond-omitted.md'), 'utf8');
-    assert.equal(content, 'updated');
   });
 
   it('delete-note is refused when expectedMtime has drifted', async () => {
@@ -3245,7 +3450,7 @@ describe('notes with CRLF line endings', () => {
   const read = rel => fs.readFile(path.join(vaultDir, rel), 'utf8');
   const edit = (rel, operation, content) => {
     const i = rel.lastIndexOf('/');
-    return callTool('edit-note', { folder: rel.slice(0, i), filename: rel.slice(i + 1), operation, content });
+    return editNote({ folder: rel.slice(0, i), filename: rel.slice(i + 1), operation, content });
   };
 
   it('edit-note append writes the new text in the note\'s ending', async () => {
@@ -3337,9 +3542,9 @@ describe('notes with CRLF line endings', () => {
 
   it('edit-note replace-section and toggle-checkbox keep the note CRLF', async () => {
     await writeVaultNote('crlf/section.md', CRLF);
-    await callTool('edit-note', { folder: 'crlf', filename: 'section.md', operation: 'replace-section', heading: 'H', content: 'one\ntwo' });
+    await editNote({ folder: 'crlf', filename: 'section.md', operation: 'replace-section', heading: 'H', content: 'one\ntwo' });
     assert.ok(noBareLf(await read('crlf/section.md')));
-    await callTool('edit-note', { folder: 'crlf', filename: 'section.md', operation: 'toggle-checkbox', taskText: 'task' });
+    await editNote({ folder: 'crlf', filename: 'section.md', operation: 'toggle-checkbox', taskText: 'task' });
     assert.ok(noBareLf(await read('crlf/section.md')));
   });
 

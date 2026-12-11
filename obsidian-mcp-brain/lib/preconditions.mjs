@@ -1,6 +1,8 @@
-// Compare-and-swap write preconditions based on a file's last-modified time.
+// Write preconditions: compare-and-swap on a file's last-modified time, and the read hash
+// that shows a caller of edit-note was sent the text it is changing.
 // No filesystem I/O here except the single stat assertUnmodified performs.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 
 const ISO_MTIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -28,7 +30,8 @@ export function validateExpectedMtime(expectedMtime) {
 /**
  * Asserts that the file at absPath's current mtime matches expectedMtime, throwing a
  * precondition-failure error (naming both values) if it doesn't, or a distinct error if
- * the file no longer exists at all. Used as a compare-and-swap guard immediately before
+ * the file no longer exists at all. A malformed expectedMtime is rejected first (see
+ * validateExpectedMtime). Used as a compare-and-swap guard immediately before
  * a write, not as a lock — the window between this check and the write itself is not
  * closed, deliberately, since the realistic conflict this guards against is an edit
  * seconds or minutes old, not a same-instant race.
@@ -48,4 +51,17 @@ export async function assertUnmodified(absPath, expectedMtime) {
   if (actual !== expectedMtime) {
     throw new Error(`Precondition failed: file was modified (expected mtime ${expectedMtime}, actual ${actual}). Re-read and retry.`);
   }
+}
+
+// Keeps a read hash different from the plain SHA-256 that read-file reports, which it also
+// gives when it refuses a file and sends none of its content.
+const READ_HASH_PREFIX = 'read-note\0';
+
+/**
+ * The value read-note returns with a note or section, and edit-note requires back.
+ * @param {string} text - Exactly the text read-note returns.
+ * @returns {string} SHA-256 in hex.
+ */
+export function readHash(text) {
+  return crypto.createHash('sha256').update(READ_HASH_PREFIX).update(text).digest('hex');
 }
