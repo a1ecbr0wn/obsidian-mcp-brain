@@ -985,6 +985,156 @@ describe('read-note sections', () => {
     });
   });
 
+  describe('operation', () => {
+    const FM = '---\ntitle: T\ntags: [a]\n---';
+    const FM_NOTE = `${FM}\n# Body\ntext\n`;
+    const read = (args) => callTool('read-note', { folder: 'sections-op', ...args });
+    const hashOf = (r) => r.content.find(c => c.text.startsWith('Read-Hash: '))?.text.slice('Read-Hash: '.length);
+    const mtimeOf = (r) => r.content.find(c => c.text.startsWith('Last-Modified: '))?.text.slice('Last-Modified: '.length);
+
+    before(async () => {
+      await writeVaultNote('sections-op/fm.md', FM_NOTE);
+      await writeVaultNote('sections-op/crlf.md', '---\r\ntitle: T\r\n---\r\n# Body\r\n');
+      await writeVaultNote('sections-op/plain.md', '# Just a heading\ntext\n');
+      await writeVaultNote('sections-op/big.md', `---\ntitle: Big\n---\n${'y'.repeat(2500)}\n`);
+      await writeVaultNote('sections-op/pic.svg', '<svg/>');
+      await writeVaultNote(`${DENY_DIR}/sections-op.md`, '---\ntitle: Secret\n---\nbody');
+    });
+
+    it('read returns the whole note, as no operation does', async () => {
+      const explicit = await read({ filename: 'fm.md', operation: 'read' });
+      const implicit = await read({ filename: 'fm.md' });
+      assert.ok(!explicit.isError, JSON.stringify(explicit));
+      assert.deepEqual(explicit.content, implicit.content);
+      assert.equal(explicit.content[0].text, FM_NOTE);
+    });
+
+    it('outline lists the headings, as outline: true does', async () => {
+      const viaOperation = await read({ filename: 'fm.md', operation: 'outline' });
+      const viaAlias = await read({ filename: 'fm.md', outline: true });
+      assert.ok(!viaOperation.isError, JSON.stringify(viaOperation));
+      assert.deepEqual(viaOperation.content, viaAlias.content);
+    });
+
+    it('section reads one section, as heading alone does', async () => {
+      const viaOperation = await read({ filename: 'fm.md', operation: 'section', heading: 'Body' });
+      const viaAlias = await read({ filename: 'fm.md', heading: 'Body' });
+      assert.ok(!viaOperation.isError, JSON.stringify(viaOperation));
+      assert.deepEqual(viaOperation.content, viaAlias.content);
+    });
+
+    it('section takes occurrence', async () => {
+      const r = await callTool('read-note', { folder: 'sections', filename: 'note.md', operation: 'section', heading: 'Top', occurrence: 2 });
+      assert.ok(!r.isError, JSON.stringify(r));
+      assert.equal(r.content[0].text, '# Top\nagain');
+    });
+
+    it('refuses an operation that is not one of the four', async () => {
+      const r = await read({ filename: 'fm.md', operation: 'delete' });
+      assert.ok(r.isError);
+      assert.match(r.content[0].text, /operation/);
+    });
+
+    it('refuses section without a heading', async () => {
+      const r = await read({ filename: 'fm.md', operation: 'section' });
+      assert.ok(r.isError);
+      assert.match(r.content[0].text, /heading/);
+    });
+
+    for (const operation of ['read', 'outline', 'frontmatter']) {
+      it(`refuses heading with ${operation}`, async () => {
+        const r = await read({ filename: 'fm.md', operation, heading: 'Body' });
+        assert.ok(r.isError);
+        assert.match(r.content[0].text, /section/);
+      });
+
+      it(`refuses occurrence with ${operation}`, async () => {
+        const r = await read({ filename: 'fm.md', operation, occurrence: 1 });
+        assert.ok(r.isError);
+        assert.match(r.content[0].text, /occurrence/);
+      });
+    }
+
+    it('refuses outline given together with operation', async () => {
+      for (const operation of ['read', 'outline', 'frontmatter']) {
+        const r = await read({ filename: 'fm.md', operation, outline: true });
+        assert.ok(r.isError, operation);
+        assert.match(r.content[0].text, /outline/);
+      }
+    });
+
+    for (const operation of ['outline', 'section', 'frontmatter']) {
+      it(`refuses ${operation} on a file that is not a markdown note`, async () => {
+        const r = await read({ filename: 'pic.svg', operation, heading: operation === 'section' ? 'x' : undefined });
+        assert.ok(r.isError);
+        assert.match(r.content[0].text, /markdown/);
+      });
+    }
+
+    describe('frontmatter', () => {
+      it('returns only the frontmatter block, with the note\'s last-modified time and read hash', async () => {
+        const r = await read({ filename: 'fm.md', operation: 'frontmatter' });
+        assert.ok(!r.isError, JSON.stringify(r));
+        assert.equal(r.content.length, 3);
+        assert.equal(r.content[0].text, FM);
+        assert.ok(!JSON.stringify(r).includes('# Body'));
+        assert.match(mtimeOf(r), /^\d{4}-\d{2}-\d{2}T/);
+        assert.equal(hashOf(r), readHash(FM_NOTE), 'the hash is the whole note\'s, not the block\'s');
+        assert.equal(hashOf(r), hashOf(await read({ filename: 'fm.md' })));
+      });
+
+      it('gives a hash that edit-note accepts as expectedHash', async () => {
+        await writeVaultNote('sections-op/editable.md', FM_NOTE);
+        const fm = await read({ filename: 'editable.md', operation: 'frontmatter' });
+        const edit = await callTool('edit-note', {
+          folder: 'sections-op', filename: 'editable.md', operation: 'append', content: 'more\n',
+          expectedMtime: mtimeOf(fm), expectedHash: hashOf(fm),
+        });
+        assert.ok(!edit.isError, JSON.stringify(edit));
+      });
+
+      it('keeps the note\'s own line ending', async () => {
+        const r = await read({ filename: 'crlf.md', operation: 'frontmatter' });
+        assert.equal(r.content[0].text, '---\r\ntitle: T\r\n---');
+      });
+
+      it('returns an empty frontmatter, not an error, for a note without one', async () => {
+        const r = await read({ filename: 'plain.md', operation: 'frontmatter' });
+        assert.ok(!r.isError, JSON.stringify(r));
+        assert.equal(r.content[0].text, '');
+        assert.ok(mtimeOf(r));
+        assert.equal(hashOf(r), readHash('# Just a heading\ntext\n'));
+      });
+
+      it('returns the frontmatter and the whole note\'s hash for a note over the limit', async () => {
+        const r = await read({ filename: 'big.md', operation: 'frontmatter' });
+        assert.ok(!r.isError, JSON.stringify(r));
+        assert.equal(r.content[0].text, '---\ntitle: Big\n---');
+        assert.ok(mtimeOf(r));
+        assert.equal(hashOf(r), readHash(`---\ntitle: Big\n---\n${'y'.repeat(2500)}\n`));
+        assert.equal(r.content.length, 3);
+      });
+
+      it('gives a note over the limit a hash that edit-note accepts, though the note cannot be read whole', async () => {
+        await writeVaultNote('sections-op/big-edit.md', `---\ntitle: Big\n---\n${'y'.repeat(2500)}\n`);
+        assert.ok((await read({ filename: 'big-edit.md' })).isError, 'a whole read is still refused');
+        const fm = await read({ filename: 'big-edit.md', operation: 'frontmatter' });
+        const edit = await callTool('edit-note', {
+          folder: 'sections-op', filename: 'big-edit.md', operation: 'append', content: 'more\n',
+          expectedMtime: mtimeOf(fm), expectedHash: hashOf(fm),
+        });
+        assert.ok(!edit.isError, JSON.stringify(edit));
+      });
+
+      it('is refused for a note in a denied path', async () => {
+        const r = await callTool('read-note', { folder: DENY_DIR, filename: 'sections-op.md', operation: 'frontmatter' });
+        assert.ok(r.isError);
+        assert.ok(r.content[0].text.includes('Access denied'));
+        assert.ok(!JSON.stringify(r).includes('Secret'));
+      });
+    });
+  });
+
   describe('size limit (readNoteMaxChars)', () => {
     it('refuses a whole note over the limit and points at the section reads', async () => {
       const r = await callTool('read-note', { folder: 'sections', filename: 'big.md' });

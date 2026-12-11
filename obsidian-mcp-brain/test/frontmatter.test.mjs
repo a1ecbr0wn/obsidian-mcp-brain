@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTags, setTags, addTags, removeTags, renameTag, serializeScalar, setFrontmatterField, removeFrontmatterField } from '../lib/frontmatter.mjs';
+import { parseTags, setTags, addTags, removeTags, renameTag, serializeScalar, setFrontmatterField, removeFrontmatterField, readFrontmatter } from '../lib/frontmatter.mjs';
 import { detectLineEnding } from '../lib/lineending.mjs';
 
 const FM_INLINE = `---\ntags: [type/recipe, cooking]\ntitle: Pasta\n---\n# Pasta\n`;
@@ -452,5 +452,25 @@ describe('the frontmatter writers keep a note\'s line endings', () => {
     assert.equal(addTags(crlf, ['a']), crlf);
     assert.equal(removeTags(crlf, ['nope']), crlf);
     assert.equal(removeFrontmatterField(crlf, 'nope'), crlf);
+  });
+});
+
+describe('readFrontmatter', () => {
+  it('returns the block with its delimiters and without the line break after it', () => {
+    assert.equal(readFrontmatter('---\ntitle: T\ntags: [a]\n---\n# Body\n'), '---\ntitle: T\ntags: [a]\n---');
+  });
+
+  it('keeps the note\'s own line ending', () => {
+    assert.equal(readFrontmatter('---\r\ntitle: T\r\n---\r\nbody\r\n'), '---\r\ntitle: T\r\n---');
+  });
+
+  it('returns the block of a note that is only frontmatter', () => {
+    assert.equal(readFrontmatter('---\ntitle: T\n---'), '---\ntitle: T\n---');
+  });
+
+  it('returns an empty string when there is no frontmatter block', () => {
+    assert.equal(readFrontmatter('# Heading\ntext\n'), '');
+    assert.equal(readFrontmatter('text\n---\nnot: frontmatter\n---\n'), '');
+    assert.equal(readFrontmatter(''), '');
   });
 });

@@ -39,7 +39,7 @@ import {
   sweepStaging,
   stagingFileName,
 } from './lib/uploads.mjs';
-import { parseTags as fmParseTags, addTags as fmAddTags, removeTags as fmRemoveTags, renameTag as fmRenameTag, setFrontmatterField, removeFrontmatterField } from './lib/frontmatter.mjs';
+import { parseTags as fmParseTags, addTags as fmAddTags, removeTags as fmRemoveTags, renameTag as fmRenameTag, setFrontmatterField, removeFrontmatterField, readFrontmatter } from './lib/frontmatter.mjs';
 import { escRe } from './lib/utils.mjs';
 import { replaceSection, deleteSection, toggleCheckbox, readSection, outlineSections, sectionTexts } from './lib/sections.mjs';
 import { assertUnmodified, formatMtime, validateExpectedMtime, readHash } from './lib/preconditions.mjs';
@@ -533,6 +533,9 @@ const SERVER_CAPS = {
 // ── Native tools ────────────────────────────────────────────────────
 
 
+/** What read-note can be asked to read (its `operation` argument). Without it, read is the default, unless the older outline or heading argument chooses. */
+const READ_NOTE_OPERATIONS = ['read', 'outline', 'section', 'frontmatter'];
+
 const TOOL_DEFINITIONS = [
   {
     name: 'list-notes',
@@ -622,15 +625,16 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'read-note',
-    description: 'Read the content of a note. Returns the raw markdown, followed by a second content item with the note\'s ISO 8601 last-modified timestamp (Last-Modified) and a third with a hash of the text returned (Read-Hash), which edit-note requires as expectedMtime and expectedHash. A heading read gives the hash of that section; outline: true gives no hash. A long note is refused rather than cut short: call again with outline: true to list its headings (with line ranges and sizes), then with heading (and occurrence, if the heading repeats) to read one section. A section is the heading line and everything under it up to the next heading of the same or higher level, sub-sections included, the extent edit-note\'s section operations work on, without the blank lines that follow it.',
+    description: 'Read a note. operation chooses what: read (the default) returns the whole note as raw markdown; outline lists its headings, with line ranges and sizes; section returns one section, selected by heading (and occurrence, if the heading repeats); frontmatter returns only the frontmatter block, for checking many notes without their bodies. Every read but outline is followed by a second content item with the note\'s ISO 8601 last-modified timestamp (Last-Modified) and a third with a hash (Read-Hash), which edit-note requires as expectedMtime and expectedHash. The hash of a read or frontmatter read is the whole note\'s; a section read gives the hash of that section; outline gives no hash. A long note is refused rather than cut short: call again with operation outline to list its headings, then with operation section and heading to read one section. A section is the heading line and everything under it up to the next heading of the same or higher level, sub-sections included, the extent edit-note\'s section operations work on, without the blank lines that follow it. outline: true and a heading without operation still work, as older forms of outline and section.',
     inputSchema: {
       type: 'object',
       properties: {
         vault:      { type: 'string', description: 'Vault name' },
         filename:   { type: 'string', description: 'Filename including .md extension' },
         folder:     { type: 'string', description: 'Optional vault-relative folder' },
-        outline:    { type: 'boolean', description: 'If true, return the note\'s list of headings instead of its content. Cannot be combined with heading.' },
-        heading:    { type: 'string', description: 'Exact heading text: return only that section, as edit-note\'s heading parameter selects it' },
+        operation:  { type: 'string', enum: READ_NOTE_OPERATIONS, description: 'What to read: read (the whole note, the default), outline (its headings), section (one section; needs heading) or frontmatter (only the frontmatter block). outline, section and frontmatter work on markdown notes only.' },
+        outline:    { type: 'boolean', description: 'Older form of operation outline: if true, return the note\'s list of headings instead of its content. Cannot be combined with heading or operation.' },
+        heading:    { type: 'string', description: 'Exact heading text of the section to return, as edit-note\'s heading parameter selects it. Needs operation section, or no operation at all.' },
         occurrence: { type: 'integer', description: 'Disambiguates when heading matches more than once (1-based), as in edit-note. Needs heading.' },
       },
       required: ['vault', 'filename'],
@@ -2111,21 +2115,34 @@ async function route(req, res, url, sid) {
     if (!isNoteFile(relPath) && isBinaryReadDenied(vault.denyBinaryPaths, relPath)) {
       return toolErr(res, sid, msgId, `Reading is restricted for '${relPath}'`);
     }
-    const wantsOutline = args.outline === true;
+    if (args.operation !== undefined && !READ_NOTE_OPERATIONS.includes(args.operation)) {
+      return toolErr(res, sid, msgId, `operation must be one of ${READ_NOTE_OPERATIONS.join(', ')}`);
+    }
     if (args.outline !== undefined && typeof args.outline !== 'boolean') {
       return toolErr(res, sid, msgId, 'outline must be true or false');
     }
     if (args.heading !== undefined && (typeof args.heading !== 'string' || args.heading === '')) {
       return toolErr(res, sid, msgId, 'heading must be the exact text of a heading');
     }
-    if (wantsOutline && args.heading !== undefined) {
+    if (args.operation !== undefined && args.outline !== undefined) {
+      return toolErr(res, sid, msgId, 'outline is the older form of operation outline: give operation or outline, not both');
+    }
+    if (args.operation === undefined && args.outline === true && args.heading !== undefined) {
       return toolErr(res, sid, msgId, 'outline and heading cannot be combined: use outline to list the headings, then heading to read one');
     }
+    // Without operation, the older outline and heading arguments choose it.
+    const operation = args.operation ?? (args.outline === true ? 'outline' : args.heading !== undefined ? 'section' : 'read');
     if (args.occurrence !== undefined && args.heading === undefined) {
       return toolErr(res, sid, msgId, 'occurrence needs a heading');
     }
-    if ((wantsOutline || args.heading !== undefined) && !isNoteFile(relPath)) {
-      return toolErr(res, sid, msgId, 'outline and heading work on markdown notes (.md files) only');
+    if (args.heading !== undefined && operation !== 'section') {
+      return toolErr(res, sid, msgId, `heading and occurrence work with operation section only, not ${operation}`);
+    }
+    if (operation === 'section' && args.heading === undefined) {
+      return toolErr(res, sid, msgId, 'operation section needs a heading');
+    }
+    if (operation !== 'read' && !isNoteFile(relPath)) {
+      return toolErr(res, sid, msgId, 'outline, section and frontmatter work on markdown notes (.md files) only');
     }
     try {
       const absPath = path.join(vault.path, relPath);
@@ -2136,14 +2153,19 @@ async function route(req, res, url, sid) {
         content: [{ type: 'text', text }, lastModified, ...more],
       } }]);
       const replyRead = (text) => reply(text, { type: 'text', text: `Read-Hash: ${readHash(text)}` });
-      if (wantsOutline) {
+      if (operation === 'outline') {
         const o = outlineSections(content);
         const count = o.headings.length === 0 ? 'no headings' : `${o.headings.length} heading${o.headings.length === 1 ? '' : 's'}`;
         const rows = o.headings.map(h =>
           `lines ${h.line}-${h.endLine} | ${h.chars} chars | occurrence ${h.occurrence} of ${h.total} | ${'#'.repeat(h.level)} ${h.text}`);
         return reply([`${o.chars} characters, ${o.lines} lines, ${count}`, ...rows].join('\n'));
       }
-      if (args.heading !== undefined) {
+      if (operation === 'frontmatter') {
+        // The whole note's hash, whatever its length, which edit-note accepts as expectedHash for any
+        // operation. The size limit does not apply: the body is not sent.
+        return reply(readFrontmatter(content), { type: 'text', text: `Read-Hash: ${readHash(content)}` });
+      }
+      if (operation === 'section') {
         const section = readSection(content, args.heading, args.occurrence);
         if (section.length > READ_NOTE_MAX_CHARS) {
           const base = `Section "${args.heading}" is ${section.length} characters, which exceeds the ${READ_NOTE_MAX_CHARS}-character read limit: ${relPath}.`;

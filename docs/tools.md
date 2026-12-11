@@ -24,7 +24,7 @@ second is its display title, the phrase a client can show a person instead.
 | `changed-notes` | Recently changed notes | List notes modified in the last 7 days, or since a provided timestamp |
 | `list-vaults` | List vaults | List all configured vaults |
 | `get-setup-status` | Get setup status | List the companion skills and agents, the server version, and how to install them on each Claude surface |
-| `read-note` | Read note | Read a note's content, last-modified timestamp and read hash |
+| `read-note` | Read note | Read a note, its outline, one section or its frontmatter, with its last-modified timestamp and read hash |
 | `create-note` | Create note | Create a new note. Fails if it already exists |
 | `edit-note` | Edit note | Edit a note: append, prepend, replace, replace or delete the content under a heading, or toggle a checkbox. Needs the timestamp and hash from `read-note`, and keeps the previous version in `.trash` |
 | `delete-note` | Delete note | Delete a note, moving it to `.trash` by default (under a name that carries the time; see [Emptying `.trash`](configuration#emptying-trash)) |
@@ -79,8 +79,8 @@ arguments the tool takes (a `*` marks the required ones), then any argument the
 tool does not take, which usually explains the miss:
 
 ```text
-filename is required. read-note takes: vault*, filename*, folder, outline,
-heading, occurrence (* required). Unrecognised arguments: path.
+filename is required. read-note takes: vault*, filename*, folder, operation,
+outline, heading, occurrence (* required). Unrecognised arguments: path.
 ```
 
 A missing `vault` also lists the configured vaults, and so does a `vault` the
@@ -179,10 +179,21 @@ any value, is refused with a message that names `list-files`.
 to accept (a project spec can reach 100K characters). Rather than return
 something the client then rejects, `read-note` refuses a note longer than
 [`readNoteMaxChars`](configuration#shape) (50,000 characters by default) and
-says how to read it in parts. It takes two extra parameters, named like
-`edit-note`'s:
+says how to read it in parts. Its `operation` parameter, named like
+`edit-note`'s, chooses what to read:
 
-- **`outline: true`** returns the note's headings instead of its content. The
+| `operation` | Returns |
+| --- | --- |
+| `read` (the default) | The whole note |
+| `outline` | The note's headings |
+| `section` | One section, selected by `heading` (and `occurrence`) |
+| `frontmatter` | Only the note's frontmatter block |
+
+`outline: true`, and a `heading` with no `operation`, still work as older forms
+of `outline` and `section`, so existing callers are unaffected. `outline` given
+together with `operation` is refused.
+
+- **`outline`** returns the note's headings instead of its content. The
   first line gives the characters, lines and number of headings; each heading
   then has its line range, the size of its section, which occurrence of that
   text it is, and the heading itself:
@@ -194,18 +205,28 @@ says how to read it in parts. It takes two extra parameters, named like
   lines 141-310 | 10980 chars | occurrence 1 of 2 | ## Notes
   ```
 
-- **`heading`**, with `occurrence` if the heading repeats, returns that section:
-  the heading line and everything under it up to the next heading of the same or
-  a higher level, sub-sections included, without the blank lines that follow it.
-  This is the extent `edit-note`'s section operations work on, so a heading from
-  the outline can be passed straight to `edit-note`. A section longer than the
-  limit is refused too; read one of its sub-sections instead.
+- **`section`** returns the section selected by `heading`, with `occurrence` if
+  the heading repeats: the heading line and everything under it up to the next
+  heading of the same or a higher level, sub-sections included, without the
+  blank lines that follow it. This is the extent `edit-note`'s section
+  operations work on, so a heading from the outline can be passed straight to
+  `edit-note`. A section longer than the limit is refused too; read one of its
+  sub-sections instead.
 
-`outline` and `heading` can't be used together, `occurrence` needs a `heading`,
-and both need a `.md` note. The outline is not subject to the size limit. Both
-results carry the `Last-Modified:` timestamp, as a whole-note read does. A
-`heading` read also gives the `Read-Hash:` of that section; the outline gives no
-hash.
+- **`frontmatter`** returns the frontmatter block as written, `---` lines
+  included, without the body, so many notes' frontmatter can be checked without
+  transferring their text. A note with no frontmatter gives an empty result,
+  not an error. The size limit does not apply, since the body is not sent. The
+  `Read-Hash:` is the whole note's, the same value a whole-note read gives, so a
+  frontmatter fix can go straight to `edit-note`. A note over the limit gets its
+  hash too, although it cannot be read whole, so a caller holding it has seen
+  only the frontmatter, not the body.
+
+`heading` and `occurrence` work only with `section`, which needs a `heading`
+(`occurrence` needs one too), and `outline`, `section` and `frontmatter` need a
+`.md` note. The outline is not subject to the size limit. Every result carries
+the `Last-Modified:` timestamp, as a whole-note read does. A `section` read also
+gives the `Read-Hash:` of that section; the outline gives no hash.
 
 Headings inside fenced code blocks are ignored, and notes with Windows (CRLF)
 line endings work the same as any other. A line that is only `#` characters and

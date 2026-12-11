@@ -448,13 +448,16 @@ any value, is refused with a message that names `list-files`.
 #### Reading part of a note
 
 `read-note` refuses a note longer than `readNoteMaxChars` (50,000 characters by
-default) instead of returning something the client then rejects. Call it with
-`outline: true` to list the note's headings (line range, size of the section,
-which occurrence of that text it is), then with `heading` (and `occurrence`, if
-it repeats) to read one section: the heading line and everything under it up to
-the next heading of the same or a higher level, sub-sections included, without
-the blank lines that follow it. A heading from the outline can be passed
-straight to `edit-note`. See the [tools
+default) instead of returning something the client then rejects. Its
+`operation` parameter, named like `edit-note`'s, chooses what to read: `read`
+(the whole note, the default), `outline` (the note's headings: line range, size
+of the section, which occurrence of that text it is), `section` (one section,
+selected by `heading` and, if it repeats, `occurrence`: the heading line and
+everything under it up to the next heading of the same or a higher level,
+sub-sections included, without the blank lines that follow it) or `frontmatter`
+(only the frontmatter block, with the whole note's read hash). A heading from the
+outline can be passed straight to `edit-note`. `outline: true` and a bare
+`heading` still work as older forms of `outline` and `section`. See the [tools
 page](https://brain.a1ecbr0wn.com/tools#reading-part-of-a-note).
 
 ### fetch-file
@@ -723,7 +726,7 @@ as one for `upload-file.sh`.
 | `changed-notes` | List notes modified in the last 7 days, or since a provided timestamp |
 | `list-vaults` | List all configured vaults |
 | `get-setup-status` | List the companion skills and agents, the server version, and how to install them on each Claude surface |
-| `read-note` | Read a note's content, last-modified timestamp and read hash |
+| `read-note` | Read a note, its outline, one section or its frontmatter, with its last-modified timestamp and read hash |
 | `create-note` | Create a new note. Fails if it already exists |
 | `edit-note` | Edit a note: append, prepend, replace, replace/delete the content under a heading, or toggle a checkbox; keeps the previous version in `.trash` |
 | `delete-note` | Delete a note, moving it to `.trash` by default |

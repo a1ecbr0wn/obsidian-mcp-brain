@@ -12,6 +12,18 @@ const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/;
 const TAGS_INLINE_RE = /^tags:\s*\[([^\]]*)\]/m;
 const TAGS_BLOCK_RE = /^tags:\s*\r?\n((?:[ \t]+-[^\r\n]*\r?\n?)*)/m;
 
+/**
+ * The frontmatter block exactly as written: the opening `---`, the lines between, and the
+ * closing `---` (the first later line that is exactly `---`), without the line break after it.
+ * An empty string if the note has none.
+ * @param {string} content - The whole note.
+ * @returns {string}
+ */
+export function readFrontmatter(content) {
+  const fm = FM_RE.exec(content);
+  return fm ? fm[0].slice(0, fm[0].length - fm[2].length) : '';
+}
+
 /** Matches `field: [...]` inline-array style, for any field name. */
 function fieldInlineRe(field) {
   return new RegExp(`^${escRe(field)}:[ \\t]*\\[[^\\]]*\\][ \\t]*$`, 'm');
