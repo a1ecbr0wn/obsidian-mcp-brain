@@ -23,7 +23,7 @@ export function isDenied(denyPaths, path) {
 // character within a segment, and '**' as a whole segment matches any number of
 // segments (including none). Everything else is literal. A pattern protects any path it
 // matches, and everything under a folder it matches. Hand-written because the project has
-// no runtime dependencies and supports Node 18, which has no built-in glob matcher.
+// no runtime dependencies, and the earliest Node 22 releases have no built-in glob matcher.
 //
 // Matching deliberately does not use regular expressions: the path is client-supplied, and
 // a backtracking regex built from stacked '**' or repeated '*' can be made to run for

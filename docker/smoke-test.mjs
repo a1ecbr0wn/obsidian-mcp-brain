@@ -5,7 +5,7 @@
 //   docker build -t obsidian-mcp-brain:ci .
 //   node docker/smoke-test.mjs obsidian-mcp-brain:ci
 //
-// Needs the docker CLI and Node 18+. The container runs as the caller's own UID/GID,
+// Needs the docker CLI and Node 22+. The container runs as the caller's own UID/GID,
 // as an operator would with --user, so the vault the caller owns is writable inside it.
 // Set SMOKE_PORT to change the host port (default 13002).
 

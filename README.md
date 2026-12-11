@@ -53,7 +53,7 @@ Obsidian vault (filesystem)
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22+
 - A way to expose the server over HTTPS to your remote client — [Tailscale
   Serve](https://tailscale.com/docs/features/tailscale-serve) is recommended,
   because it also keeps the server on an overlay network, but any HTTPS reverse
@@ -849,7 +849,7 @@ protocol to the remote server's HTTP+SSE interface.
 
 ### Requirements
 
-Node.js 18 or later (no npm install needed — no dependencies).
+Node.js 22 or later (no npm install needed — no dependencies).
 
 ### Configuration for Claude Desktop
 

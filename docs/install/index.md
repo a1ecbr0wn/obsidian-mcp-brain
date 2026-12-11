@@ -7,7 +7,7 @@ has_children: true
 
 ## Installation
 
-The server needs Node.js 18 or later, or a container runtime if you'd rather use
+The server needs Node.js 22 or later, or a container runtime if you'd rather use
 the Docker image. Either way, write a [config file](../configuration), then run
 it as a service and put HTTPS in front of it.
 

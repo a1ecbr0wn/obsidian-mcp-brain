@@ -80,7 +80,7 @@ so clone the repository and point Claude Desktop at the script:
 }
 ```
 
-It needs Node.js 18 or later and is configured with environment variables:
+It needs Node.js 22 or later and is configured with environment variables:
 
 | Variable      | Required | Default | Description                                                                                               |
 | ------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------- |

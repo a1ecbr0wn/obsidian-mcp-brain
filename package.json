@@ -12,7 +12,7 @@
     "lint:md": "npx --yes markdownlint-cli2@0.23.3 \"**/*.md\" \"#**/node_modules\" \"#**/.claude\""
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "version": "2.0.0",
   "devDependencies": {
