@@ -9,18 +9,37 @@ import http from 'node:http';
 
 const b64url = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 
+/**
+ * crypto.generateKeyPairSync for tests, with the keys passed through PEM. On Node 18,
+ * exporting a key as generateKeyPairSync returned it can deadlock the process, when a
+ * garbage collection during the export frees the finished generation job.
+ * @param {'rsa'|'ec'} type - Key type, passed to generateKeyPairSync.
+ * @param {object} options - Key options for generateKeyPairSync, such as `modulusLength` or `namedCurve`.
+ * @returns {{publicKey: crypto.KeyObject, privateKey: crypto.KeyObject}} The key pair as KeyObjects.
+ */
+export function generateKeyPair(type, options) {
+  const pem = crypto.generateKeyPairSync(type, {
+    ...options,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  return { publicKey: crypto.createPublicKey(pem.publicKey), privateKey: crypto.createPrivateKey(pem.privateKey) };
+}
+
 function makeKey(kid, type) {
   const pair = type === 'rsa'
-    ? crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
-    : crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    ? generateKeyPair('rsa', { modulusLength: 2048 })
+    : generateKeyPair('ec', { namedCurve: 'prime256v1' });
   const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid, use: 'sig', alg: type === 'rsa' ? 'RS256' : 'ES256' };
   return { kid, type, privateKey: pair.privateKey, publicKey: pair.publicKey, jwk };
 }
 
 /**
  * Starts the issuer on a free loopback port.
- * @returns {Promise<object>} { issuer, jwksUri, audience, sign, claims, rotate, setDown,
- *   setRaw, requests, stop } where `claims()` builds a valid claim set to override.
+ * @returns {Promise<object>} { issuer, jwksUri, audience, sign, claims, rotate, addKey, setDown,
+ *   setRaw, requests, resetRequests, stop } where `claims()` builds a valid claim set to override.
+ *   `stop()` closes the server and its open connections, so it resolves without waiting for
+ *   keep-alive sockets to expire.
  */
 export async function createIssuer() {
   const state = {
@@ -91,6 +110,8 @@ export async function createIssuer() {
     setRaw(body) { state.raw = body; },
     get requests() { return state.requests; },
     resetRequests() { state.requests = 0; },
-    stop: () => new Promise(r => server.close(r)),
+    // fetch keeps its connections open, and on Node 18 close() waits for them to expire,
+    // seconds per test. So drop them here.
+    stop: () => new Promise(r => { server.close(r); server.closeAllConnections(); }),
   };
 }

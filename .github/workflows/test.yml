@@ -20,6 +20,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A run takes about two minutes: this stops a hung test from running on.
+    timeout-minutes: 10
     strategy:
       matrix:
         node-version: [18, 20, 22]

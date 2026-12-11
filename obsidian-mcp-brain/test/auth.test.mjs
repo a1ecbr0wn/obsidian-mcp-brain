@@ -6,12 +6,11 @@
 
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import {
   parseAuthConfig, KeyStore, verifyAccessToken, extractToken, toolAllowed, userRole,
   TOOL_ROLES, MAX_TOKEN_BYTES, AuthError,
 } from '../lib/auth.mjs';
-import { createIssuer } from './helpers/issuer.mjs';
+import { createIssuer, generateKeyPair } from './helpers/issuer.mjs';
 
 const BASE = 'https://mcp.example.test';
 const good = (over = {}) => ({
@@ -486,9 +485,9 @@ describe('KeyStore', () => {
   });
 
   it('ignores keys that are not usable: too small an RSA key, or a curve other than P-256', async () => {
-    const rsa2048 = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' });
+    const rsa2048 = generateKeyPair('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' });
     const small = { ...rsa2048, n: rsa2048.n.slice(0, Math.ceil(rsa2048.n.length / 2)) };
-    const p384 = crypto.generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).publicKey.export({ format: 'jwk' });
+    const p384 = generateKeyPair('ec', { namedCurve: 'secp384r1' }).publicKey.export({ format: 'jwk' });
     iss.setRaw(JSON.stringify({ keys: [{ ...small, kid: 'small' }, { ...p384, kid: 'p384' }] }));
     const { s } = store();
     await s.prefetch();
@@ -497,7 +496,7 @@ describe('KeyStore', () => {
   });
 
   it('ignores a key that is marked for encryption', async () => {
-    const enc = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'jwk' });
+    const enc = generateKeyPair('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'jwk' });
     iss.setRaw(JSON.stringify({ keys: [{ ...enc, kid: 'enc', use: 'enc' }] }));
     const { s } = store();
     await s.prefetch();
