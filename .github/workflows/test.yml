@@ -7,6 +7,9 @@ name: test
 on:
   push:
 
+permissions:
+  contents: read
+
 # A newer push to the same branch supersedes the run in progress, so a quick series
 # of pushes doesn't queue up runs (including the emulated arm64 build).
 # Runs on main are never cancelled, so every merge gets a complete result.
