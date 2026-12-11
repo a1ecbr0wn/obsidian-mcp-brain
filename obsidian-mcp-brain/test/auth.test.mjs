@@ -486,7 +486,8 @@ describe('KeyStore', () => {
   });
 
   it('ignores keys that are not usable: too small an RSA key, or a curve other than P-256', async () => {
-    const small = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' });
+    const rsa2048 = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' });
+    const small = { ...rsa2048, n: rsa2048.n.slice(0, Math.ceil(rsa2048.n.length / 2)) };
     const p384 = crypto.generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).publicKey.export({ format: 'jwk' });
     iss.setRaw(JSON.stringify({ keys: [{ ...small, kid: 'small' }, { ...p384, kid: 'p384' }] }));
     const { s } = store();
