@@ -28,13 +28,13 @@ second is its display title, the phrase a client can show a person instead.
 | `create-note` | Create note | Create a new note. Fails if it already exists |
 | `edit-note` | Edit note | Edit a note: append, prepend, replace, replace or delete the content under a heading, or toggle a checkbox. Needs the timestamp and hash from `read-note`, and keeps the previous version in `.trash` |
 | `delete-note` | Delete note | Delete a note, moving it to `.trash` by default (under a name that carries the time; see [Emptying `.trash`](configuration#emptying-trash)) |
-| `move-note` | Move note | Move or rename a note, rewriting all vault-wide wikilinks to the old path |
+| `move-note` | Move note | Move or rename a note, rewriting all vault-wide wikilinks to the old path. Without `newFolder` the note stays in its folder; `newFolder: ""` means the vault root |
 | `create-file` | Create file | Create a new file of any type (an image, a PDF, a `.md` note) from base64-encoded content. Fails if it already exists |
 | `fetch-file` | Fetch file | Create a new file of any type by downloading a URL server-side, so the client sends only a URL |
 | `upload-file` | Upload file | Reserve a one-time upload URL for a file of a declared size and SHA-256. The agent sends the file to it with `curl`, so its bytes never pass through the model |
 | `replace-file` | Replace file | Reserve a one-time upload URL that replaces a file already in the vault, but only if it is still the version named by its SHA-256 and mtime. The old version moves to `.trash` |
 | `read-file` | Read file | Return an existing file of any type, such as a PDF, to the client as an embedded base64 resource, so the agent can read it |
-| `move-file` | Move file | Move or rename a file of any type, rewriting the wikilinks (for a note) or embeds (for any other file) that point at the old path |
+| `move-file` | Move file | Move or rename a file of any type, rewriting the wikilinks (for a note) or embeds (for any other file) that point at the old path. Without `newFolder` the file stays in its folder; `newFolder: ""` means the vault root |
 | `delete-file` | Delete file | Delete a file of any type, a `.md` note included, moving it to `.trash` by default (under a name that carries the time) |
 | `find-backlinks` | Find backlinks | Find all notes that link to or embed a given note or file |
 | `resolve-wikilink` | Resolve wikilink | Resolve a wikilink target string to the vault-relative file or files it points to |

@@ -1433,6 +1433,29 @@ describe('move-note', () => {
       `linker should point to new name, got: ${linker}`);
   });
 
+  it('keeps the note in its folder when newFolder is omitted', async () => {
+    await writeVaultNote('stay-put/deep/old.md', '# Old');
+    const result = await callTool('move-note', { folder: 'stay-put/deep', filename: 'old.md', newFilename: 'new.md' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.equal(await fs.readFile(path.join(vaultDir, 'stay-put/deep/new.md'), 'utf8'), '# Old');
+    await assert.rejects(fs.access(path.join(vaultDir, 'new.md')));
+    await assert.rejects(fs.access(path.join(vaultDir, 'stay-put/deep/old.md')));
+  });
+
+  it('moves the note to the vault root when newFolder is an empty string', async () => {
+    await writeVaultNote('to-root/old.md', '# Old');
+    const result = await callTool('move-note', { folder: 'to-root', filename: 'old.md', newFolder: '', newFilename: 'rooted.md' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.equal(await fs.readFile(path.join(vaultDir, 'rooted.md'), 'utf8'), '# Old');
+  });
+
+  it('refuses a rename inside a denied folder when newFolder is omitted', async () => {
+    await writeVaultNote(`${DENY_DIR}/keep.md`, 'secret');
+    const result = await callTool('move-note', { folder: DENY_DIR, filename: 'keep.md', newFilename: 'kept.md' });
+    assert.ok(result.isError);
+    assert.ok(result.content[0].text.includes('Access denied'));
+  });
+
   it('returns isError if destination already exists', async () => {
     await writeVaultNote('collision/a.md', 'A');
     await writeVaultNote('collision/b.md', 'B');
@@ -1783,6 +1806,14 @@ describe('move-file', () => {
     assert.equal(await fs.readFile(path.join(vaultDir, 'mvf-dst/target.md'), 'utf8'), '# Target\n');
     const linker = await fs.readFile(path.join(vaultDir, 'mvf-ref/linker.md'), 'utf8');
     assert.equal(linker, 'See [[mvf-dst/target]] and [[mvf-dst/target]].', 'both links follow the note, as with move-note');
+  });
+
+  it('keeps the file in its folder when newFolder is omitted', async () => {
+    await writeVaultNote('mvf-stay/old.md', '# Old\n');
+    const result = await callTool('move-file', { folder: 'mvf-stay', filename: 'old.md', newFilename: 'new.md' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.equal(await fs.readFile(path.join(vaultDir, 'mvf-stay/new.md'), 'utf8'), '# Old\n');
+    await assert.rejects(fs.access(path.join(vaultDir, 'new.md')));
   });
 
   it('moves a note out of a denyBinaryPaths folder freely, since a note is never protected', async () => {

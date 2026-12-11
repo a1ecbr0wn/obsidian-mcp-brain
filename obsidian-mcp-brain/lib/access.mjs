@@ -11,6 +11,19 @@ export function normPath(...parts) {
   return segments.join('/');
 }
 
+// The vault-relative destination of move-note and move-file. With newFolder omitted, a bare
+// newFilename keeps the file in its source folder; newFolder '' means the vault root. A
+// newFilename containing '/' (tested before tidying, so 'a/' counts) is a vault-relative path
+// on its own. The handlers and checkAccess both use this, so the path checked is the path written.
+export function moveDestination(args) {
+  if (args.newFolder != null) return normPath(args.newFolder, args.newFilename);
+  const raw = String(args.newFilename ?? '');
+  const name = normPath(raw);
+  if (!name || raw.includes('/')) return name;
+  const src = normPath(args.folder, args.filename);
+  return normPath(src.slice(0, Math.max(src.lastIndexOf('/'), 0)), name);
+}
+
 export function isDenied(denyPaths, path) {
   if (!denyPaths.length || !path) return false;
   const p = normPath(path);
@@ -181,7 +194,7 @@ export function checkAccess(denyPaths, toolName, args) {
 
     case 'move-note': {
       const src = normPath(args.folder, args.filename);
-      const dst = normPath(args.newFolder, args.newFilename);
+      const dst = moveDestination(args);
       if (isDenied(denyPaths, src)) return `Access denied: source '${src}' is restricted`;
       if (isDenied(denyPaths, dst)) return `Access denied: destination '${dst}' is restricted`;
       break;
@@ -205,7 +218,7 @@ export function checkAccess(denyPaths, toolName, args) {
 
     case 'move-file': {
       const src = normPath(args.folder, args.filename);
-      const dst = normPath(args.newFolder, args.newFilename);
+      const dst = moveDestination(args);
       if (isDenied(denyPaths, src)) return `Access denied: source '${src}' is restricted`;
       if (isDenied(denyPaths, dst)) return `Access denied: destination '${dst}' is restricted`;
       break;

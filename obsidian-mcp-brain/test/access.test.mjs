@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { normPath, isDenied, checkAccess, compileBinaryPatterns, isBinaryReadDenied, checkBinaryMove, extensionPatternError, matchesExtension } from '../lib/access.mjs';
+import { normPath, moveDestination, isDenied, checkAccess, compileBinaryPatterns, isBinaryReadDenied, checkBinaryMove, extensionPatternError, matchesExtension } from '../lib/access.mjs';
 
 const DENY = ['people', 'private/journal'];
 
@@ -141,6 +141,41 @@ describe('checkAccess', () => {
     });
   });
 
+  describe('moveDestination', () => {
+    it('keeps the source folder when newFolder is omitted and newFilename is a bare name', () => {
+      assert.equal(moveDestination({ folder: 'projects/x', filename: 'a.md', newFilename: 'b.md' }), 'projects/x/b.md');
+    });
+    it('takes the source folder from a path given in filename', () => {
+      assert.equal(moveDestination({ filename: 'projects/x/a.md', newFilename: 'b.md' }), 'projects/x/b.md');
+    });
+    it('stays at the root for a root-level source', () => {
+      assert.equal(moveDestination({ filename: 'a.md', newFilename: 'b.md' }), 'b.md');
+    });
+    it('treats an empty newFolder as the vault root', () => {
+      assert.equal(moveDestination({ folder: 'projects', filename: 'a.md', newFolder: '', newFilename: 'a.md' }), 'a.md');
+    });
+    it('uses newFolder when given', () => {
+      assert.equal(moveDestination({ folder: 'a', filename: 'n.md', newFolder: 'b', newFilename: 'n.md' }), 'b/n.md');
+    });
+    it('treats a newFilename containing a slash as a vault-relative path when newFolder is omitted', () => {
+      assert.equal(moveDestination({ folder: 'a', filename: 'n.md', newFilename: 'b/c/n.md' }), 'b/c/n.md');
+    });
+    it('keeps the old meaning of a newFilename with a slash or dot segments: vault-relative', () => {
+      assert.equal(moveDestination({ folder: 'a/b', filename: 'n.md', newFilename: '../x.md' }), 'x.md');
+      assert.equal(moveDestination({ folder: 'a/b', filename: 'n.md', newFilename: '/x.md' }), 'x.md');
+      assert.equal(moveDestination({ folder: 'a/b', filename: 'n.md', newFilename: './x.md' }), 'x.md');
+    });
+    it('treats a null newFolder as omitted', () => {
+      assert.equal(moveDestination({ folder: 'a', filename: 'n.md', newFolder: null, newFilename: 'b.md' }), 'a/b.md');
+    });
+    it('returns an empty string for a newFilename that is only dots', () => {
+      assert.equal(moveDestination({ folder: 'a', filename: 'n.md', newFilename: '..' }), '');
+    });
+    it('returns an empty string without a newFilename', () => {
+      assert.equal(moveDestination({ folder: 'a', filename: 'n.md' }), '');
+    });
+  });
+
   describe('move-note', () => {
     it('blocks denied source', () => {
       const r = checkAccess(DENY, 'move-note', { folder: 'people', filename: 'alice.md', newFilename: 'alice.md' });
@@ -162,6 +197,16 @@ describe('checkAccess', () => {
 
     it('allows when destination has no folder (root-level destination)', () => {
       assert.equal(checkAccess(DENY, 'move-note', { folder: 'projects', filename: 'a.md', newFilename: 'a.md' }), null);
+    });
+
+    it('blocks a rename inside a denied folder when newFolder is omitted', () => {
+      const r = checkAccess(DENY, 'move-note', { folder: 'people', filename: 'a.md', newFilename: 'b.md' });
+      assert.ok(r?.includes('source'));
+    });
+
+    it('blocks a destination in a denied folder given as a path in newFilename', () => {
+      const r = checkAccess(DENY, 'move-note', { filename: 'a.md', newFilename: 'people/a.md' });
+      assert.ok(r?.includes('destination'));
     });
   });
 

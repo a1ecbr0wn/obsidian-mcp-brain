@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import util from 'node:util';
-import { normPath, isDenied as _isDenied, checkAccess as _checkAccess, compileBinaryPatterns, isBinaryReadDenied, checkBinaryMove, extensionPatternError } from './lib/access.mjs';
+import { normPath, moveDestination, isDenied as _isDenied, checkAccess as _checkAccess, compileBinaryPatterns, isBinaryReadDenied, checkBinaryMove, extensionPatternError } from './lib/access.mjs';
 import { mimeTypeFor } from './lib/mime.mjs';
 import { SETUP_INSTRUCTIONS, setupStatusText } from './lib/companions.mjs';
 import { parseAuthConfig, KeyStore, verifyAccessToken, extractToken, toolAllowed, AuthError } from './lib/auth.mjs';
@@ -696,7 +696,7 @@ const TOOL_DEFINITIONS = [
         filename:      { type: 'string', description: 'Source filename including .md extension' },
         folder:        { type: 'string', description: 'Optional source vault-relative folder' },
         newFilename:   { type: 'string', description: 'Destination filename including .md extension' },
-        newFolder:     { type: 'string', description: 'Optional destination vault-relative folder' },
+        newFolder:     { type: 'string', description: 'Optional destination vault-relative folder. Omit it to keep the file in its current folder (a rename); pass an empty string to move it to the vault root' },
         expectedMtime: { type: 'string', description: 'Optional ISO 8601 mtime from a prior read-note, list-notes or list-files call; the move is refused if the source note has changed since' },
       },
       required: ['vault', 'filename', 'newFilename'],
@@ -803,7 +803,7 @@ const TOOL_DEFINITIONS = [
         filename:      { type: 'string', description: 'Source filename including extension' },
         folder:        { type: 'string', description: 'Optional source vault-relative folder' },
         newFilename:   { type: 'string', description: 'Destination filename including extension' },
-        newFolder:     { type: 'string', description: 'Optional destination vault-relative folder' },
+        newFolder:     { type: 'string', description: 'Optional destination vault-relative folder. Omit it to keep the file in its current folder (a rename); pass an empty string to move it to the vault root' },
         expectedMtime: { type: 'string', description: 'Optional ISO 8601 mtime from a prior read-note, list-notes or list-files call; the move is refused if the source file has changed since' },
       },
       required: ['vault', 'filename', 'newFilename'],
@@ -2277,7 +2277,7 @@ async function route(req, res, url, sid) {
     const vault = VAULTS[args.vault];
     if (!vault) return toolErr(res, sid, msgId, `Unknown vault: ${args.vault}`);
     const srcRel = normPath(args.folder, args.filename);
-    const dstRel = normPath(args.newFolder, args.newFilename);
+    const dstRel = moveDestination(args);
     if (!srcRel) return toolErr(res, sid, msgId, 'filename is required');
     if (!dstRel) return toolErr(res, sid, msgId, 'newFilename is required');
     if (_isDenied(vault.denyPaths, srcRel)) return toolErr(res, sid, msgId, 'Access denied: source is restricted');
@@ -2529,7 +2529,7 @@ async function route(req, res, url, sid) {
     const vault = VAULTS[args.vault];
     if (!vault) return toolErr(res, sid, msgId, `Unknown vault: ${args.vault}`);
     const srcRel = normPath(args.folder, args.filename);
-    const dstRel = normPath(args.newFolder, args.newFilename);
+    const dstRel = moveDestination(args);
     if (!srcRel) return toolErr(res, sid, msgId, 'filename is required');
     if (!dstRel) return toolErr(res, sid, msgId, 'newFilename is required');
     if (await isFolder(vault, srcRel)) return toolErr(res, sid, msgId, FOLDER_REFUSAL(srcRel, 'move'));

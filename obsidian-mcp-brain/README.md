@@ -727,13 +727,13 @@ as one for `upload-file.sh`.
 | `create-note` | Create a new note. Fails if it already exists |
 | `edit-note` | Edit a note: append, prepend, replace, replace/delete the content under a heading, or toggle a checkbox; keeps the previous version in `.trash` |
 | `delete-note` | Delete a note, moving it to `.trash` by default |
-| `move-note` | Move or rename a note, rewriting all vault-wide wikilinks to the old path |
+| `move-note` | Move or rename a note, rewriting all vault-wide wikilinks to the old path. Without `newFolder` the note stays in its folder; `newFolder: ""` means the vault root |
 | `create-file` | Create a new file of any type (an image, a PDF, a `.md` note) from base64-encoded content. Fails if it already exists |
 | `fetch-file` | Create a new file of any type by downloading a URL server-side, so the client only sends a URL, not the file content |
 | `upload-file` | Reserve a one-time upload URL for a file of a declared size and SHA-256; the agent sends the file to it with `curl`, so its bytes never pass through the model |
 | `replace-file` | Reserve a one-time upload URL that replaces a file already in the vault, only if it is still the version named by its SHA-256 and mtime; the old version moves to `.trash` |
 | `read-file` | Return an existing file of any type (e.g. a PDF) to the client as an embedded base64 resource, so the agent can read it |
-| `move-file` | Move or rename a file of any type, rewriting the wikilinks (for a note) or embeds (for any other file) that point at the old path |
+| `move-file` | Move or rename a file of any type, rewriting the wikilinks (for a note) or embeds (for any other file) that point at the old path. Without `newFolder` the file stays in its folder; `newFolder: ""` means the vault root |
 | `delete-file` | Delete a file of any type, a `.md` note included, moving it to `.trash` by default |
 | `find-backlinks` | Find all notes that link to or embed a given note or binary file |
 | `resolve-wikilink` | Resolve a wikilink target string to the vault-relative file(s) it points to |
