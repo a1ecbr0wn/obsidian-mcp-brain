@@ -396,9 +396,10 @@ small change:
 - **`replace-section`** — replaces the content under a heading (matched by exact
   text, without the `#` characters), leaving the heading line itself in place.
   Everything under the heading goes, sub-sections included, up to the next
-  heading of the same or a higher level. `content` is the new body only, so
-  don't repeat the heading; to rename a heading, use `replace`. A `content` of
-  only white space clears the section.
+  heading of the same or a higher level. `content` is the new body only: if it
+  starts with that heading again, at the same level, the call is refused. To
+  rename a heading, use `replace`. A `content` of only white space clears the
+  section.
 - **`delete-section`** — removes a heading and everything under it, heading line
   and sub-sections included. When the section is the last thing in the note, the
   blank lines before it go too and the note keeps its final newline. A line of

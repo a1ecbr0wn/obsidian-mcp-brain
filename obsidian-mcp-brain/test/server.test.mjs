@@ -1046,8 +1046,8 @@ describe('edit-note section wording (#30)', () => {
     assert.match(tool.description, /delete-section removes the heading line/i);
   });
 
-  it('tells the caller not to repeat the heading in content', () => {
-    assert.match(tool.inputSchema.properties.content.description, /do not repeat the heading/i);
+  it('tells the caller that a repeated heading in content is refused', () => {
+    assert.match(tool.inputSchema.properties.content.description, /content that starts with the heading line is refused/i);
   });
 
   it('points at read-note outline for finding headings', () => {
@@ -1183,6 +1183,16 @@ describe('edit-note', () => {
     assert.ok(!result.isError);
     const content = await fs.readFile(path.join(vaultDir, 'editable/section-test.md'), 'utf8');
     assert.equal(content, '# A\nnew');
+  });
+
+  it('replace-section refuses content that repeats the heading, writing nothing', async () => {
+    await writeVaultNote('editable/section-repeat.md', '# A\nold');
+    const trash = async () => (await fs.readdir(path.join(vaultDir, '.trash')).catch(() => [])).filter(n => n.startsWith('section-repeat'));
+    const result = await editNote({ folder: 'editable', filename: 'section-repeat.md', operation: 'replace-section', heading: 'A', content: '# A\nnew' });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /body only/);
+    assert.equal(await fs.readFile(path.join(vaultDir, 'editable/section-repeat.md'), 'utf8'), '# A\nold');
+    assert.deepEqual(await trash(), []);
   });
 
   it('replace-section returns isError with heading required for a missing heading param', async () => {

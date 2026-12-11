@@ -89,6 +89,18 @@ describe('replaceSection', () => {
     assert.throws(() => replaceSection('# A\ntext', 'Missing', 'x'), /not found/i);
   });
 
+  test('refuses a body that starts with the heading being replaced', () => {
+    for (const body of ['## A\nnew', '## A\r\nnew', '\n  \n## A\nnew', '##  A  \nnew', '## A']) {
+      assert.throws(() => replaceSection('## A\nold', 'A', body), /body only/, JSON.stringify(body));
+    }
+  });
+
+  test('accepts a heading of another level or text, and a repeat after the first line', () => {
+    for (const body of ['### A\nnew', '# A\nnew', '## B\nnew', 'intro\n## A']) {
+      assert.equal(replaceSection('## A\nold', 'A', body), `## A\n${body}`);
+    }
+  });
+
   test('throws with match list when heading is ambiguous', () => {
     const content = '# Dup\na\n## Sub\nb\n# Dup\nc';
     assert.throws(() => replaceSection(content, 'Dup', 'x'), err => {

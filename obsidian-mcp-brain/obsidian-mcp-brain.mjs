@@ -660,7 +660,7 @@ const TOOL_DEFINITIONS = [
         filename:      { type: 'string', description: 'Filename including .md extension' },
         folder:        { type: 'string', description: 'Optional vault-relative folder' },
         operation:     { type: 'string', enum: ['append', 'prepend', 'replace', 'replace-section', 'delete-section', 'toggle-checkbox'], description: 'Edit operation. replace-section: replace everything under the heading (sub-sections included), keeping the heading line. delete-section: remove the heading line and everything under it.' },
-        content:       { type: 'string', description: 'Content to apply (append/prepend/replace/replace-section). For replace-section this is the new body only: do not repeat the heading line.' },
+        content:       { type: 'string', description: 'Content to apply (append/prepend/replace/replace-section). For replace-section this is the new body only: content that starts with the heading line is refused.' },
         heading:       { type: 'string', description: 'Exact heading text to match, without the leading # characters (replace-section/delete-section only)' },
         taskText:      { type: 'string', description: 'Exact checkbox text after the [ ]/[x] marker (toggle-checkbox only)' },
         checked:       { type: 'boolean', description: 'Explicit checkbox state (toggle-checkbox only); omit to flip the current state' },

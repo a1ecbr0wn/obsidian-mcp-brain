@@ -158,7 +158,8 @@ function sectionText(lines, h, end) {
  * section. `newBody` is written with the note's own line ending.
  *
  * Throws if `heading` matches no heading, or matches more than one and no `occurrence`
- * (1-based) is given to disambiguate.
+ * (1-based) is given to disambiguate. Also throws if the first non-blank line of `newBody`
+ * is that heading again (same level and text), which would leave the note with two.
  */
 export function replaceSection(content, heading, newBody, occurrence) {
   const match = locateHeading(content, heading, occurrence);
@@ -167,6 +168,10 @@ export function replaceSection(content, heading, newBody, occurrence) {
 
   const end = contentEndLine(lines, match);
   const body = newBody.replace(/(\r?\n)+$/, '');
+  const first = HEADING_RE.exec(stripCr(body.split('\n').find(l => !isBlank(l)) ?? ''));
+  if (first && first[1].length === match.level && first[2].trim() === match.text) {
+    throw new Error(`content starts with the heading "${first[1]} ${match.text}", which replace-section keeps: send the body only, without that line`);
+  }
   // A body of only spaces, tabs and line breaks clears the section, like an empty one.
   const bodyLines = /^[ \t\r\n]*$/.test(body) ? [] : body.split(/\r?\n/).map(l => (crlf ? l + '\r' : l));
   const before = lines.slice(0, match.line);
