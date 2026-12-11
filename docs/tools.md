@@ -18,7 +18,7 @@ second is its display title, the phrase a client can show a person instead.
 | --- | --- | --- |
 | `list-notes` | List notes | List the notes (`.md` files) in the vault, or scoped to a folder. For other files use `list-files`. Returns sorted vault-relative paths, each with a last-modified timestamp |
 | `list-files` | List files | List every file in the vault, or scoped to a folder, whatever its type (scripts, PDFs, images, notes), optionally narrowed by `extension`. Returns sorted vault-relative paths, each with a last-modified timestamp and the size in bytes |
-| `list-tags` | List tags | List all unique tags (YAML frontmatter) used across vault notes, optionally scoped to a subdirectory |
+| `list-tags` | List tags | List all unique tags (YAML frontmatter) used across vault notes, each with the number of notes carrying it, optionally scoped to a subdirectory |
 | `search-tags` | Search tags | Find notes that have ALL of the specified tags |
 | `new-notes` | Recently created notes | List notes created in the last 7 days, or since a provided timestamp |
 | `changed-notes` | Recently changed notes | List notes modified in the last 7 days, or since a provided timestamp |

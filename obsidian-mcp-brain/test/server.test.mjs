@@ -649,21 +649,34 @@ describe('list-tags', () => {
     await writeVaultNote(`${DENY_DIR}/private-tags.md`, '---\ntags: [hidden]\n---\n');
   });
 
-  it('returns unique sorted tags excluding denied paths', async () => {
+  it('returns each tag with its note count, sorted by tag, excluding denied paths', async () => {
     const result = await callTool('list-tags', {});
-    const tags = result.content[0].text.split('\n');
-    assert.ok(tags.includes('cooking'));
-    assert.ok(tags.includes('travel'));
-    assert.ok(tags.includes('photography'));
-    assert.ok(!tags.includes('hidden'), 'tags from denied notes must not appear');
     assert.ok(!result.isError);
+    const lines = result.content[0].text.split('\n');
+    for (const line of lines) assert.match(line, /^[^\t]+\t[1-9][0-9]*$/);
+    const tags = lines.map(l => l.split('\t')[0]);
+    assert.deepEqual(tags, [...tags].sort());
+    assert.ok(tags.includes('travel'));
+    assert.ok(!tags.includes('hidden'), 'tags from denied notes must not appear');
   });
 
-  it('scopes to a subfolder', async () => {
+  it('scopes to a subfolder and counts only the notes there', async () => {
     const result = await callTool('list-tags', { path: 'tagged' });
-    const tags = result.content[0].text.split('\n');
-    assert.ok(tags.includes('cooking'));
     assert.ok(!result.isError);
+    assert.equal(result.content[0].text, 'cooking\t2\nphotography\t1\ntravel\t1');
+  });
+
+  it('does not count a denied note towards a tag that others carry', async () => {
+    await writeVaultNote('tagged-shared/a.md', '---\ntags: [shared-with-denied]\n---\n');
+    await writeVaultNote(`${DENY_DIR}/shared.md`, '---\ntags: [shared-with-denied]\n---\n');
+    const result = await callTool('list-tags', {});
+    assert.ok(result.content[0].text.split('\n').includes('shared-with-denied\t1'));
+  });
+
+  it('counts a tag repeated within one note once', async () => {
+    await writeVaultNote('tagged-twice/a.md', '---\ntags: [echo, echo]\n---\n');
+    const result = await callTool('list-tags', { path: 'tagged-twice' });
+    assert.equal(result.content[0].text, 'echo\t1');
   });
 
   it('returns isError when path scope is denied', async () => {

@@ -561,7 +561,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list-tags',
-    description: 'List all unique tags (from YAML frontmatter) used across vault notes. Optionally scope to a subdirectory.',
+    description: 'List all unique tags (from YAML frontmatter) used across vault notes, one per line as tag<TAB>count, sorted by tag, where count is the number of notes carrying it. Optionally scope to a subdirectory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1991,14 +1991,14 @@ async function route(req, res, url, sid) {
     }
     const scopePath = relScope ? path.join(vault.path, relScope) : vault.path;
     try {
-      const tags = new Set();
+      const counts = new Map(); // tag -> number of notes carrying it
       await libWalkVault(scopePath, async (filePath) => {
         const rel = path.relative(vault.path, filePath);
         if (_isDenied(vault.denyPaths, rel)) return;
         const content = await fs.readFile(filePath, 'utf8');
-        for (const tag of fmParseTags(content)) tags.add(tag);
+        for (const tag of new Set(fmParseTags(content))) counts.set(tag, (counts.get(tag) ?? 0) + 1);
       });
-      const sorted = [...tags].sort();
+      const sorted = [...counts.keys()].sort().map(tag => `${tag}\t${counts.get(tag)}`);
       return sendSse(res, 200, sid, [{ jsonrpc: '2.0', id: msgId, result: {
         content: [{ type: 'text', text: sorted.length ? sorted.join('\n') : 'No tags found' }],
       } }]);
