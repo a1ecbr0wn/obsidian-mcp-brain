@@ -28,7 +28,7 @@ passes each request on with a signed token of its own:
 ```text
 Claude app ──▶ Worker (workers-oauth-provider)  ──▶  obsidian-mcp-brain
    opaque access token     │ checks it, then signs a    checks the signature against
-                           │ 60-second ES256 token      the Worker's key document
+                           │ 60-second RS256 token      the Worker's key document
                            ▼
                   /.well-known/jwks.json
 ```
@@ -61,7 +61,7 @@ and the server refuses a `sub` that is not in its own lists with `403`.
 
 ### 1. Make a signing key
 
-The Worker signs with an EC P-256 key. Generate it and store it as a Worker
+The Worker signs with a 3072-bit RSA key. Generate it and store it as a Worker
 secret; the Worker's `/.well-known/jwks.json` publishes only the public half.
 
 Run the command from the Worker project directory that [step
@@ -69,7 +69,7 @@ Run the command from the Worker project directory that [step
 name from the `wrangler.jsonc` there.
 
 ```sh
-node -e "const c=require('crypto');const k=c.generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'});k.kid=c.randomUUID();console.log(JSON.stringify(k))" \
+node -e "const c=require('crypto');const k=c.generateKeyPairSync('rsa',{modulusLength:3072}).privateKey.export({format:'jwk'});k.kid=c.randomUUID();console.log(JSON.stringify(k))" \
   | npx wrangler secret put JWT_PRIVATE_JWK
 ```
 
@@ -153,17 +153,18 @@ const b64url = (bytes: ArrayBuffer | Uint8Array): string =>
 const encode = (value: unknown): string => b64url(new TextEncoder().encode(JSON.stringify(value)));
 
 async function signToken(privateJwk: JsonWebKey & { kid: string }, claims: Record<string, unknown>): Promise<string> {
-  const key = await crypto.subtle.importKey('jwk', privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  const input = `${encode({ alg: 'ES256', typ: 'at+jwt', kid: privateJwk.kid })}.${encode(claims)}`;
-  const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(input));
+  const algorithm = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+  const key = await crypto.subtle.importKey('jwk', privateJwk, algorithm, false, ['sign']);
+  const input = `${encode({ alg: 'RS256', typ: 'at+jwt', kid: privateJwk.kid })}.${encode(claims)}`;
+  const signature = await crypto.subtle.sign(algorithm, key, new TextEncoder().encode(input));
   return `${input}.${b64url(signature)}`;
 }
 
 /** The public half of the signing key, as the document the MCP server fetches. */
 function jwks(env: Env): Response {
-  const { kty, crv, x, y, kid } = JSON.parse(env.JWT_PRIVATE_JWK);
+  const { kty, n, e, kid } = JSON.parse(env.JWT_PRIVATE_JWK);
   return Response.json(
-    { keys: [{ kty, crv, x, y, kid, use: 'sig', alg: 'ES256' }] },
+    { keys: [{ kty, n, e, kid, use: 'sig', alg: 'RS256' }] },
     { headers: { 'Cache-Control': 'public, max-age=300' } },
   );
 }
@@ -381,6 +382,10 @@ For Claude Code:
 - **Rotating the key.** The key document lists the keys the server should
   accept. Put the new key's public half in `jwks()` next to the old one, switch
   the secret, and remove the old entry once its 60-second tokens have expired.
+- **Moving from an ES256 key.** An earlier version of this page signed with
+  ES256 on a P-256 key. To move, update `signToken` and `jwks` to the code
+  above, run the command in [step 1](#1-make-a-signing-key) and deploy. Requests
+  can fail between those last two steps. The server needs no change.
 - **`PUT /up/<token>` uploads** go straight to the server at its own address,
   with the one-time URL from `upload-file`, and do not pass through the
   Worker.
