@@ -35,7 +35,7 @@ describe('renderToolReference', () => {
   it('has a section for every tool, in the order of the definitions, with its title', () => {
     const headings = [...page.matchAll(/^## `([^`]+)`$/gm)].map(m => m[1]);
     assert.deepEqual(headings, TOOL_DEFINITIONS.map(t => t.name));
-    for (const tool of TOOL_DEFINITIONS) assert.ok(page.includes(`\n**${TOOL_TITLES[tool.name]}**\n`), tool.name);
+    for (const tool of TOOL_DEFINITIONS) assert.ok(page.includes(`\nTitle: ${TOOL_TITLES[tool.name]}\n`), tool.name);
   });
 
   it('lists every parameter of every tool, with whether it is required', () => {

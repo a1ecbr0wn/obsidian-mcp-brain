@@ -571,8 +571,8 @@ Notes:
 - **`readOnlyUsers`** see and may call only the read tools: `list-notes`,
   `list-files`, `list-tags`, `search-tags`, `new-notes`, `changed-notes`,
   `list-vaults`, `get-setup-status`, `read-note`, `read-file`, `find-backlinks`,
-  `resolve-wikilink` and `search-vault`. They also see `batch`, where each item is
-  held to the same rule as a single call. Every tool that changes the vault,
+  `resolve-wikilink` and `search-vault`. They also see `batch`, where each item
+  is held to the same rule as a single call. Every tool that changes the vault,
   including `upload-file` and `fetch-file`, is refused with
   `This account is read-only`, and so is `query-graph`, because it ignores
   `denyPaths`.

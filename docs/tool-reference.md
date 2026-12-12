@@ -12,7 +12,7 @@ except `list-vaults` and `get-setup-status` takes a `vault` argument.
 
 ## `list-notes`
 
-**List notes**
+Title: List notes
 
 List the notes (.md files) in the vault, or scoped to a folder. To list other
 files, such as scripts, PDFs or images, use list-files. Returns sorted
@@ -26,7 +26,7 @@ timestamp.
 
 ## `list-files`
 
-**List files**
+Title: List files
 
 List every file in the vault, or scoped to a folder, whatever its type: scripts,
 PDFs, images and other attachments as well as notes. This is the tool to find a
@@ -43,7 +43,7 @@ and the size in bytes. list-notes lists the notes only.
 
 ## `list-tags`
 
-**List tags**
+Title: List tags
 
 List all unique tags (from YAML frontmatter) used across vault notes, one per
 line as tag\<TAB\>count, sorted by tag, where count is the number of notes
@@ -56,7 +56,7 @@ carrying it. Optionally scope to a subdirectory.
 
 ## `search-tags`
 
-**Search tags**
+Title: Search tags
 
 Find notes that have ALL of the specified tags (YAML frontmatter). Returns
 vault-relative paths.
@@ -69,7 +69,7 @@ vault-relative paths.
 
 ## `new-notes`
 
-**Recently created notes**
+Title: Recently created notes
 
 List notes created in the last 7 days, or since a provided ISO 8601 timestamp.
 Returns vault-relative paths.
@@ -82,7 +82,7 @@ Returns vault-relative paths.
 
 ## `changed-notes`
 
-**Recently changed notes**
+Title: Recently changed notes
 
 List notes modified in the last 7 days, or since a provided ISO 8601 timestamp.
 Returns vault-relative paths.
@@ -95,7 +95,7 @@ Returns vault-relative paths.
 
 ## `list-vaults`
 
-**List vaults**
+Title: List vaults
 
 List all configured Obsidian vaults.
 
@@ -103,7 +103,7 @@ Takes no parameters.
 
 ## `get-setup-status`
 
-**Get setup status**
+Title: Get setup status
 
 List the companion skills and agents that make this server's tools work better,
 the server version, and how to install them on each Claude surface (Claude Code,
@@ -117,7 +117,7 @@ Takes no parameters.
 
 ## `read-note`
 
-**Read note**
+Title: Read note
 
 Read a note. operation chooses what: read (the default) returns the whole note
 as raw markdown; outline lists its headings, with line ranges and sizes; section
@@ -148,7 +148,7 @@ forms of outline and section.
 
 ## `create-note`
 
-**Create note**
+Title: Create note
 
 Create a new note. Fails if the note already exists; to change an existing note
 use edit-note (append, prepend, replace, replace-section or delete-section).
@@ -162,7 +162,7 @@ use edit-note (append, prepend, replace, replace-section or delete-section).
 
 ## `edit-note`
 
-**Edit note**
+Title: Edit note
 
 Edit an existing note: append or prepend content, replace the whole note,
 replace or delete one section, toggle a checkbox, or set or remove one
@@ -202,7 +202,7 @@ operation outline to see a note's headings.
 
 ## `delete-note`
 
-**Delete note**
+Title: Delete note
 
 Delete a note, moving it to .trash by default.
 
@@ -216,7 +216,7 @@ Delete a note, moving it to .trash by default.
 
 ## `move-note`
 
-**Move note**
+Title: Move note
 
 Move or rename a note, rewriting all vault-wide wikilinks to the old path.
 
@@ -231,7 +231,7 @@ Move or rename a note, rewriting all vault-wide wikilinks to the old path.
 
 ## `create-file`
 
-**Create file**
+Title: Create file
 
 Create a new file of any type (an image, a PDF, a .md note) from base64-encoded
 content. A .md note must be valid UTF-8; to write text you have composed,
@@ -249,7 +249,7 @@ it up).
 
 ## `fetch-file`
 
-**Fetch file**
+Title: Fetch file
 
 Create a new file of any type by downloading a URL server-side, so the client
 only needs to send a URL rather than the full file content. A .md note must be
@@ -267,7 +267,7 @@ The URL must be http(s) and resolve to a public address.
 
 ## `upload-file`
 
-**Upload file**
+Title: Upload file
 
 Reserve a one-time URL for uploading a file (a PDF, an image) to the vault
 without sending its contents through the model. Give the destination, the file's
@@ -299,7 +299,7 @@ needs no curl.
 
 ## `replace-file`
 
-**Replace file**
+Title: Replace file
 
 Replace a file that is already in the vault (a PDF, an image) with a new version
 from the local disk, without sending its contents through the model. It works
@@ -332,7 +332,7 @@ get-setup-status says how to install it. This needs a shell and curl.
 
 ## `read-file`
 
-**Read file**
+Title: Read file
 
 Read a file of any type (e.g. a PDF) from the vault and return it to the client
 as an embedded base64 resource. A .md note is returned too, as its raw bytes,
@@ -360,7 +360,7 @@ reading; if it is not in your skill list, call get-setup-status.
 
 ## `move-file`
 
-**Move file**
+Title: Move file
 
 Move or rename a file of any type. For a .md note it rewrites the wikilinks that
 point at it, as move-note does; for any other file it rewrites the embeds that
@@ -378,7 +378,7 @@ move-note for that. list-files finds the file to move.
 
 ## `delete-file`
 
-**Delete file**
+Title: Delete file
 
 Delete a file of any type (a .md note too, as delete-note does), moving it to
 .trash by default.
@@ -393,7 +393,7 @@ Delete a file of any type (a .md note too, as delete-note does), moving it to
 
 ## `find-backlinks`
 
-**Find backlinks**
+Title: Find backlinks
 
 Find all notes that link to or embed a given note or file. Returns sorted
 vault-relative paths.
@@ -406,7 +406,7 @@ vault-relative paths.
 
 ## `resolve-wikilink`
 
-**Resolve wikilink**
+Title: Resolve wikilink
 
 Resolve a wikilink target string (e.g. the "folder/note" portion of
 [[folder/note#heading|alias]]) to the vault-relative file(s) it points to. Zero
@@ -419,7 +419,7 @@ results means it doesn't resolve; more than one means it's ambiguous.
 
 ## `create-folder`
 
-**Create folder**
+Title: Create folder
 
 Create a new folder (and any missing parents) in the vault.
 
@@ -430,7 +430,7 @@ Create a new folder (and any missing parents) in the vault.
 
 ## `search-vault`
 
-**Search vault**
+Title: Search vault
 
 Search vault notes by content, filename, or both (case-insensitive). Content
 results include line numbers.
@@ -444,7 +444,7 @@ results include line numbers.
 
 ## `add-tags`
 
-**Add tags**
+Title: Add tags
 
 Add tags to notes in frontmatter and/or inline body content.
 
@@ -458,7 +458,7 @@ Add tags to notes in frontmatter and/or inline body content.
 
 ## `remove-tags`
 
-**Remove tags**
+Title: Remove tags
 
 Remove tags from notes in frontmatter and/or inline body content.
 
@@ -472,7 +472,7 @@ Remove tags from notes in frontmatter and/or inline body content.
 
 ## `rename-tag`
 
-**Rename tag**
+Title: Rename tag
 
 Rename a tag throughout the entire vault (frontmatter and inline content).
 
@@ -484,7 +484,7 @@ Rename a tag throughout the entire vault (frontmatter and inline content).
 
 ## `query-graph`
 
-**Query graph**
+Title: Query graph
 
 Ask a natural-language question against a vault's graphify knowledge graph.
 Errors clearly if that vault has no graph built.
@@ -496,7 +496,7 @@ Errors clearly if that vault has no graph built.
 
 ## `batch`
 
-**Batch**
+Title: Batch
 
 Run one operation on many files in one call. operation names the tool
 (move-note, create-note or fetch-file) and items lists the arguments of each

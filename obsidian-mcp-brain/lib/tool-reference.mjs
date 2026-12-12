@@ -80,7 +80,7 @@ export function renderToolReference(definitions, titles) {
   for (const tool of definitions) {
     const properties = Object.entries(tool.inputSchema?.properties ?? {});
     const required = new Set(tool.inputSchema?.required ?? []);
-    out.push(`## \`${tool.name}\``, '', `**${titles[tool.name] ?? tool.name}**`, '', wrap(escapeMarkdown(tool.description)), '');
+    out.push(`## \`${tool.name}\``, '', `Title: ${titles[tool.name] ?? tool.name}`, '', wrap(escapeMarkdown(tool.description)), '');
     if (properties.length === 0) {
       out.push('Takes no parameters.', '');
       continue;
