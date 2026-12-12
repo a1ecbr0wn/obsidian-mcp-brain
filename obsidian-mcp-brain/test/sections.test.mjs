@@ -535,3 +535,27 @@ describe('readSection', () => {
     assert.equal(readSection('# A\r\nx\r\n# B\r\ny', 'A'), '# A\r\nx');
   });
 });
+
+describe('the frontmatter block holds no headings or checkboxes', () => {
+  const NOTE = '---\na: 1\n# comment\n- [ ] yaml\n---\nintro\n\n# H\n- [ ] body\n';
+
+  test('takes no heading from a comment line, in the outline or in any section operation', () => {
+    assert.deepEqual(findHeadings(NOTE).map(h => h.text), ['H']);
+    assert.deepEqual(findHeadings(NOTE.replace(/\n/g, '\r\n')).map(h => h.text), ['H']);
+    assert.equal(findHeadings(NOTE)[0].line, 8, 'line numbers count the frontmatter');
+    assert.throws(() => replaceSection(NOTE, 'comment', 'x'), /Heading not found/);
+    assert.throws(() => deleteSection(NOTE, 'comment'), /Heading not found/);
+    assert.throws(() => readSection(NOTE, 'comment'), /Heading not found/);
+  });
+
+  test('takes no checkbox from it', () => {
+    assert.deepEqual(findCheckboxes(NOTE).map(b => b.text), ['body']);
+    assert.throws(() => toggleCheckbox(NOTE, 'yaml'), /Checkbox not found/);
+  });
+
+  test('does not let a code fence mark inside it hide the body', () => {
+    const note = '---\nd: |\n  ```\n---\n# H\n- [ ] body\n';
+    assert.deepEqual(findHeadings(note).map(h => h.text), ['H']);
+    assert.deepEqual(findCheckboxes(note).map(b => b.text), ['body']);
+  });
+});

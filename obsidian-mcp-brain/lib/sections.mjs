@@ -1,10 +1,12 @@
 // Pure functions for reading, replacing and deleting heading sections, and for toggling
 // checkboxes, within note content. All functions take and return strings; no filesystem I/O.
+// Heading and checkbox parsing skip the frontmatter block and fenced code.
 // Notes may use LF or CRLF line endings: lines are split on '\n', matched without a trailing
 // '\r', and written back with the note's own ending: the ending of its first line break (see
 // lineending.mjs).
 
 import { detectLineEnding } from './lineending.mjs';
+import { readFrontmatter } from './frontmatter.mjs';
 
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
 const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/;
@@ -14,17 +16,24 @@ const stripCr = (line) => (line.endsWith('\r') ? line.slice(0, -1) : line);
 const isBlank = (line) => line.trim() === '';
 
 /**
- * Computes which lines fall inside a fenced code block (``` or ~~~, optionally indented
- * up to 3 spaces), so heading/checkbox parsing can skip them — otherwise a code sample
- * containing e.g. `# comment` or `- [ ] text` would be misread as real note structure.
- * @returns {boolean[]} true for each line index that is part of a fence (opening/closing
- *   fence lines included, since neither is itself a heading or checkbox line).
+ * Computes which lines are not the note's own text: those of the frontmatter block, and those
+ * inside a fenced code block (``` or ~~~, optionally indented up to 3 spaces). Heading and
+ * checkbox parsing skips them — otherwise a YAML comment, or a code sample containing e.g.
+ * `# comment` or `- [ ] text`, would be misread as real note structure. The frontmatter is the
+ * block readFrontmatter returns, so the two agree on where it ends.
+ * @param {string} content - The whole note.
+ * @returns {boolean[]} true for each line index that is skipped (opening and closing fence and
+ *   frontmatter lines included, since none is itself a heading or checkbox line).
  */
-function computeFenceMask(lines) {
+function computeSkipMask(content) {
+  const lines = content.split('\n');
   const mask = new Array(lines.length).fill(false);
+  const frontmatter = readFrontmatter(content);
+  const start = frontmatter ? frontmatter.split('\n').length : 0;
+  mask.fill(true, 0, start);
   let fenceChar = null;
   let fenceLen = 0;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = start; i < lines.length; i++) {
     const m = FENCE_RE.exec(lines[i]);
     if (fenceChar) {
       mask[i] = true;
@@ -42,9 +51,9 @@ function computeFenceMask(lines) {
 }
 
 /**
- * Parses all ATX headings (# through ######) in content, ignoring lines inside fenced
- * code blocks. Setext-style (===/---) headings are not recognised, and neither is a heading
- * with no text (a line of only '#' marks), which CommonMark would call an empty heading.
+ * Parses all ATX headings (# through ######) in content, ignoring the frontmatter and lines
+ * inside fenced code blocks. Setext-style (===/---) headings are not recognised, and neither is
+ * a heading with no text (a line of only '#' marks), which CommonMark would call an empty heading.
  * @returns {Array<{text: string, level: number, line: number, bodyEndLine: number}>}
  *   line is 1-based. bodyEndLine is the 1-based last line belonging to this heading's
  *   section — everything up to (but not including) the next heading of the same or
@@ -52,10 +61,10 @@ function computeFenceMask(lines) {
  */
 export function findHeadings(content) {
   const lines = content.split('\n');
-  const inFence = computeFenceMask(lines);
+  const skip = computeSkipMask(content);
   const headings = [];
   lines.forEach((line, i) => {
-    if (inFence[i]) return;
+    if (skip[i]) return;
     const m = HEADING_RE.exec(stripCr(line));
     // A line that is only '#' marks and white space has no text to name it by, so it is not a
     // heading here: the outline, read-note and edit-note all agree on that.
@@ -274,15 +283,15 @@ export function outlineSections(content) {
 
 /**
  * Parses all Markdown checkbox list items (`- [ ]`/`- [x]`, `*` bullets also accepted),
- * ignoring lines inside fenced code blocks.
+ * ignoring the frontmatter and lines inside fenced code blocks.
  * @returns {Array<{text: string, checked: boolean, line: number}>} line is 1-based.
  */
 export function findCheckboxes(content) {
   const lines = content.split('\n');
-  const inFence = computeFenceMask(lines);
+  const skip = computeSkipMask(content);
   const boxes = [];
   lines.forEach((line, i) => {
-    if (inFence[i]) return;
+    if (skip[i]) return;
     const m = CHECKBOX_RE.exec(stripCr(line));
     if (m) boxes.push({ text: m[2].trim(), checked: m[1].toLowerCase() === 'x', line: i + 1 });
   });

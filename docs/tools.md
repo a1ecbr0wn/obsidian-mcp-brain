@@ -239,11 +239,11 @@ together with `operation` is refused.
 the `Last-Modified:` timestamp, as a whole-note read does. A `section` read also
 gives the `Read-Hash:` of that section; the outline gives no hash.
 
-Headings inside fenced code blocks are ignored, and notes with Windows (CRLF)
-line endings work the same as any other. A line that is only `#` characters and
-white space has no text to name it by, so it is not listed and is not a heading:
-the section above it runs on through it, and replacing or deleting that section
-removes it too.
+Headings and checkboxes inside the frontmatter block or a fenced code block are
+ignored. Notes with Windows (CRLF) line endings work the same as any other. A
+line that is only `#` characters and white space has no text to name it by, so
+it is not listed and is not a heading: the section above it runs on through it,
+and replacing or deleting that section removes it too.
 
 ### Avoiding overwrites with `expectedMtime`
 
