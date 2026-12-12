@@ -41,7 +41,7 @@ import {
 } from './lib/uploads.mjs';
 import { parseTags as fmParseTags, addTags as fmAddTags, removeTags as fmRemoveTags, renameTag as fmRenameTag, setFrontmatterField, removeFrontmatterField, readFrontmatter } from './lib/frontmatter.mjs';
 import { escRe } from './lib/utils.mjs';
-import { replaceSection, deleteSection, toggleCheckbox, readSection, outlineSections, sectionTexts } from './lib/sections.mjs';
+import { replaceSection, deleteSection, toggleCheckbox, readSection, outlineSections, sectionTexts, sectionTextsWithCheckbox } from './lib/sections.mjs';
 import { assertUnmodified, formatMtime, validateExpectedMtime, readHash } from './lib/preconditions.mjs';
 import { fetchToBuffer } from './lib/fetch.mjs';
 import { formatAudit, toolTarget, requestHost } from './lib/audit.mjs';
@@ -490,22 +490,29 @@ function checkArguments(name, rawArgs) {
 /**
  * Throws unless an edit-note call's expectedHash is the read hash of text that entitles it to
  * make the change: the whole note for any operation; also the section named, for the two section
- * operations; also any section, for the operations that remove nothing. replace and the two
- * frontmatter field operations take the whole note only: a frontmatter edit is within no section.
+ * operations; a section containing the checkbox, for toggle-checkbox; any section, for append
+ * and prepend, which only add text; the frontmatter block, for the two frontmatter field
+ * operations. replace takes the whole note only.
  * @param {string} content - The note as it is now.
  * @param {string} op - The edit-note operation.
- * @param {{expectedHash: unknown, heading?: string, occurrence?: number}} args
- * @throws {Error} If the hash matches none of the permitted texts, or, for the section operations,
- *   the heading is not found or is ambiguous.
+ * @param {{expectedHash: unknown, heading?: string, taskText?: string, occurrence?: number}} args
+ * @throws {Error} If the hash matches none of the permitted texts, or the heading (for the
+ *   section operations) or task (for toggle-checkbox) is not found or is ambiguous.
  */
-function assertWasRead(content, op, { expectedHash, heading, occurrence }) {
+function assertWasRead(content, op, { expectedHash, heading, taskText, occurrence }) {
   if (expectedHash === readHash(content)) return;
   let texts = [];
   let wanted = 'the whole note';
   if (op === 'replace-section' || op === 'delete-section') {
     texts = [readSection(content, heading, occurrence)];
     wanted = 'that section (heading) or the whole note';
-  } else if (op !== 'replace' && op !== 'set-frontmatter-field' && op !== 'remove-frontmatter-field') {
+  } else if (op === 'toggle-checkbox') {
+    texts = sectionTextsWithCheckbox(content, taskText, occurrence);
+    wanted = 'a section that contains the checkbox, or the whole note';
+  } else if (op === 'set-frontmatter-field' || op === 'remove-frontmatter-field') {
+    texts = [readFrontmatter(content)];
+    wanted = 'the frontmatter (a frontmatter read) or the whole note';
+  } else if (op !== 'replace') {
     texts = sectionTexts(content);
     wanted = 'the whole note or any one section';
   }
@@ -1729,9 +1736,9 @@ async function route(req, res, url, sid) {
         return reply([`${o.chars} characters, ${o.lines} lines, ${count}`, ...rows].join('\n'));
       }
       if (operation === 'frontmatter') {
-        // The whole note's hash, whatever its length, which edit-note accepts as expectedHash for any
-        // operation. The size limit does not apply: the body is not sent.
-        return reply(readFrontmatter(content), { type: 'text', text: `Read-Hash: ${readHash(content)}` });
+        // The hash of the block, which edit-note accepts for the frontmatter field operations. The
+        // size limit does not apply: the body is not sent.
+        return replyRead(readFrontmatter(content));
       }
       if (operation === 'section') {
         const section = readSection(content, args.heading, args.occurrence);

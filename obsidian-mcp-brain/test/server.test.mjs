@@ -1079,18 +1079,21 @@ describe('read-note sections', () => {
         assert.equal(r.content[0].text, FM);
         assert.ok(!JSON.stringify(r).includes('# Body'));
         assert.match(mtimeOf(r), /^\d{4}-\d{2}-\d{2}T/);
-        assert.equal(hashOf(r), readHash(FM_NOTE), 'the hash is the whole note\'s, not the block\'s');
-        assert.equal(hashOf(r), hashOf(await read({ filename: 'fm.md' })));
+        assert.equal(hashOf(r), readHash(FM), 'the hash is the block\'s, not the whole note\'s');
+        assert.notEqual(hashOf(r), hashOf(await read({ filename: 'fm.md' })));
       });
 
-      it('gives a hash that edit-note accepts as expectedHash', async () => {
+      it('gives a hash that edit-note accepts for a frontmatter field, and not for the body', async () => {
         await writeVaultNote('sections-op/editable.md', FM_NOTE);
         const fm = await read({ filename: 'editable.md', operation: 'frontmatter' });
-        const edit = await callTool('edit-note', {
-          folder: 'sections-op', filename: 'editable.md', operation: 'append', content: 'more\n',
-          expectedMtime: mtimeOf(fm), expectedHash: hashOf(fm),
+        const edit = args => callTool('edit-note', {
+          folder: 'sections-op', filename: 'editable.md',
+          expectedMtime: mtimeOf(fm), expectedHash: hashOf(fm), ...args,
         });
-        assert.ok(!edit.isError, JSON.stringify(edit));
+        const refused = await edit({ operation: 'append', content: 'more\n' });
+        assert.ok(refused.isError, JSON.stringify(refused));
+        const set = await edit({ operation: 'set-frontmatter-field', field: 'priority', value: 'high' });
+        assert.ok(!set.isError, JSON.stringify(set));
       });
 
       it('keeps the note\'s own line ending', async () => {
@@ -1103,15 +1106,15 @@ describe('read-note sections', () => {
         assert.ok(!r.isError, JSON.stringify(r));
         assert.equal(r.content[0].text, '');
         assert.ok(mtimeOf(r));
-        assert.equal(hashOf(r), readHash('# Just a heading\ntext\n'));
+        assert.equal(hashOf(r), readHash(''));
       });
 
-      it('returns the frontmatter and the whole note\'s hash for a note over the limit', async () => {
+      it('returns the frontmatter and its hash for a note over the limit', async () => {
         const r = await read({ filename: 'big.md', operation: 'frontmatter' });
         assert.ok(!r.isError, JSON.stringify(r));
         assert.equal(r.content[0].text, '---\ntitle: Big\n---');
         assert.ok(mtimeOf(r));
-        assert.equal(hashOf(r), readHash(`---\ntitle: Big\n---\n${'y'.repeat(2500)}\n`));
+        assert.equal(hashOf(r), readHash('---\ntitle: Big\n---'));
         assert.equal(r.content.length, 3);
       });
 
@@ -1120,7 +1123,7 @@ describe('read-note sections', () => {
         assert.ok((await read({ filename: 'big-edit.md' })).isError, 'a whole read is still refused');
         const fm = await read({ filename: 'big-edit.md', operation: 'frontmatter' });
         const edit = await callTool('edit-note', {
-          folder: 'sections-op', filename: 'big-edit.md', operation: 'append', content: 'more\n',
+          folder: 'sections-op', filename: 'big-edit.md', operation: 'set-frontmatter-field', field: 'title', value: 'Bigger',
           expectedMtime: mtimeOf(fm), expectedHash: hashOf(fm),
         });
         assert.ok(!edit.isError, JSON.stringify(edit));
@@ -3138,7 +3141,7 @@ describe('edit-note read proof (expectedHash)', () => {
     assert.ok(!own.isError, own.content[0].text);
   });
 
-  for (const operation of ['append', 'prepend', 'toggle-checkbox']) {
+  for (const operation of ['append', 'prepend']) {
     it(`${operation} accepts the hash of any section`, async () => {
       const name = await make(`${operation}-any.md`);
       const expectedHash = hashIn(await read({ filename: name, heading: 'B' }));
@@ -3146,6 +3149,78 @@ describe('edit-note read proof (expectedHash)', () => {
       assert.ok(!result.isError, result.content[0].text);
     });
   }
+
+  const BOXES = '- [ ] above\n\n# Top\n## Inner\n- [ ] inner\n- [ ] dup\n\n# Other\n- [ ] dup\n';
+
+  it('toggle-checkbox accepts the hash of a section containing the checkbox, a parent section included', async () => {
+    for (const [i, heading] of ['Inner', 'Top'].entries()) {
+      const name = await make(`box-own-${i}.md`, BOXES);
+      const expectedHash = hashIn(await read({ filename: name, heading }));
+      const result = await call(name, 'toggle-checkbox', { taskText: 'inner', expectedHash });
+      assert.ok(!result.isError, result.content[0].text);
+    }
+  });
+
+  it('toggle-checkbox refuses the hash of a section that does not contain the checkbox', async () => {
+    const name = await make('box-other.md', BOXES);
+    const expectedHash = hashIn(await read({ filename: name, heading: 'Other' }));
+    const result = await call(name, 'toggle-checkbox', { taskText: 'inner', expectedHash });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /contains the checkbox/);
+    assert.equal(await fs.readFile(abs(name), 'utf8'), BOXES);
+  });
+
+  it('toggle-checkbox judges containment by the occurrence it would change', async () => {
+    const name = await make('box-occurrence.md', BOXES);
+    const expectedHash = hashIn(await read({ filename: name, heading: 'Other' }));
+    const first = await call(name, 'toggle-checkbox', { taskText: 'dup', occurrence: 1, expectedHash });
+    assert.equal(first.isError, true);
+    const second = await call(name, 'toggle-checkbox', { taskText: 'dup', occurrence: 2, expectedHash });
+    assert.ok(!second.isError, second.content[0].text);
+  });
+
+  it('toggle-checkbox needs the note hash for a checkbox above the first heading', async () => {
+    const name = await make('box-above.md', BOXES);
+    const section = hashIn(await read({ filename: name, heading: 'Top' }));
+    const refused = await call(name, 'toggle-checkbox', { taskText: 'above', expectedHash: section });
+    assert.equal(refused.isError, true);
+    const whole = hashIn(await read({ filename: name }));
+    const result = await call(name, 'toggle-checkbox', { taskText: 'above', expectedHash: whole });
+    assert.ok(!result.isError, result.content[0].text);
+  });
+
+  it('a frontmatter hash authorises the field operations only', async () => {
+    const text = '---\na: 1\n---\n' + NOTE;
+    const name = await make('fm-only.md', text);
+    const expectedHash = hashIn(await read({ filename: name, operation: 'frontmatter' }));
+    for (const operation of Object.keys(OPERATIONS)) {
+      const refused = await call(name, operation, { expectedHash });
+      assert.equal(refused.isError, true, operation);
+    }
+    assert.equal(await fs.readFile(abs(name), 'utf8'), text);
+    const removed = await call(name, 'remove-frontmatter-field', { field: 'a', expectedHash });
+    assert.ok(!removed.isError, removed.content[0].text);
+  });
+
+  it('a field operation refuses a section hash', async () => {
+    const text = '---\na: 1\n---\n' + NOTE;
+    const name = await make('fm-section.md', text);
+    const expectedHash = hashIn(await read({ filename: name, heading: 'A' }));
+    const result = await call(name, 'set-frontmatter-field', { field: 'a', value: 2, expectedHash });
+    assert.equal(result.isError, true);
+    assert.equal(await fs.readFile(abs(name), 'utf8'), text);
+  });
+
+  it('the empty frontmatter hash creates frontmatter on a note without it, and is refused on a note with it', async () => {
+    const plain = await make('empty-plain.md');
+    const expectedHash = hashIn(await read({ filename: plain, operation: 'frontmatter' }));
+    const set = await call(plain, 'set-frontmatter-field', { field: 'a', value: 1, expectedHash });
+    assert.ok(!set.isError, set.content[0].text);
+    assert.equal(await fs.readFile(abs(plain), 'utf8'), '---\na: 1\n---\n' + NOTE);
+    const has = await make('empty-has.md', '---\nb: 2\n---\n' + NOTE);
+    const refused = await call(has, 'set-frontmatter-field', { field: 'a', value: 1, expectedHash });
+    assert.equal(refused.isError, true);
+  });
 
   it('refuses a file that denyBinaryPaths protects from reading', async () => {
     await writeVaultNote('protected-bin/secret.sh', '# Config\nvalue\n');

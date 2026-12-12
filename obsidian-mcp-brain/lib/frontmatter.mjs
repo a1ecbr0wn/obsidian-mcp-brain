@@ -8,7 +8,9 @@
 import { escRe } from './utils.mjs';
 import { detectLineEnding, toLineEnding } from './lineending.mjs';
 
-const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/;
+// The lines between the delimiters are optional, so that an empty block (`---` then `---`) is one:
+// without that, the match would run on into the body, to the next horizontal rule.
+const FM_RE = /^---\r?\n(?:([\s\S]*?)\r?\n)??---(\r?\n|$)/;
 const TAGS_INLINE_RE = /^tags:\s*\[([^\]]*)\]/m;
 const TAGS_BLOCK_RE = /^tags:\s*\r?\n((?:[ \t]+-[^\r\n]*\r?\n?)*)/m;
 
@@ -84,7 +86,7 @@ function parseTagsFromBody(body) {
  */
 export function parseTags(content) {
   const fm = FM_RE.exec(content);
-  return fm ? parseTagsFromBody(fm[1]) : [];
+  return fm ? parseTagsFromBody(fm[1] ?? '') : [];
 }
 
 const lf = (text) => text.replace(/\r\n/g, '\n');
@@ -104,8 +106,15 @@ function buildTagsSection(tags) {
   return `tags:\n${tags.map(t => `  - ${t}`).join('\n')}`;
 }
 
-// The replacements are functions, not strings: a string would have `$&`, `$`` and `$'` in a tag
-// or value expanded to parts of the note.
+/**
+ * Replaces the tags section of a frontmatter body with `tags`, written in block form. An inline
+ * or block tags section is replaced where it stands; if there is none, the section is appended.
+ * The replacements are functions, not strings: a string would have `$&`, `$`` and `$'` in a tag
+ * expanded to parts of the note.
+ * @param {string} body - The frontmatter lines, LF-joined, without the delimiters.
+ * @param {string[]} tags - The complete tag list to write.
+ * @returns {string} The new body, LF-joined, without the delimiters.
+ */
 function replaceTagsInBody(body, tags) {
   const newSection = buildTagsSection(tags);
   if (TAGS_INLINE_RE.test(body)) {
@@ -115,7 +124,8 @@ function replaceTagsInBody(body, tags) {
     // Block regex captures trailing newlines in each entry; replace whole block + trailing newline
     return body.replace(TAGS_BLOCK_RE, () => newSection + '\n');
   }
-  return body.trimEnd() + '\n' + newSection;
+  const trimmed = body.trimEnd();
+  return trimmed ? trimmed + '\n' + newSection : newSection;
 }
 
 /**
@@ -127,7 +137,7 @@ export function setTags(content, tags) {
   if (!fm) {
     return `${frontmatterBlock(buildTagsSection(tags), ending)}${ending}${content}`;
   }
-  const newBody = replaceTagsInBody(lf(fm[1]), tags);
+  const newBody = replaceTagsInBody(lf(fm[1] ?? ''), tags);
   const after = content.slice(fm.index + fm[0].length);
   return `${frontmatterBlock(newBody.trimEnd(), ending)}${fm[2]}${after}`;
 }
@@ -210,7 +220,7 @@ export function setFrontmatterField(content, field, value) {
   if (!fm) {
     return `${frontmatterBlock(newLine, ending)}${ending}${content}`;
   }
-  const newBody = replaceFieldInBody(lf(fm[1]), field, newLine);
+  const newBody = replaceFieldInBody(lf(fm[1] ?? ''), field, newLine);
   const after = content.slice(fm.index + fm[0].length);
   return `${frontmatterBlock(newBody.trimEnd(), ending)}${fm[2]}${after}`;
 }
@@ -237,7 +247,7 @@ function removeFieldFromBody(body, field) {
 export function removeFrontmatterField(content, field) {
   const fm = FM_RE.exec(content);
   if (!fm) return content;
-  const newBody = removeFieldFromBody(lf(fm[1]), field);
+  const newBody = removeFieldFromBody(lf(fm[1] ?? ''), field);
   if (newBody === null) return content;
   const ending = detectLineEnding(content);
   const after = content.slice(fm.index + fm[0].length);

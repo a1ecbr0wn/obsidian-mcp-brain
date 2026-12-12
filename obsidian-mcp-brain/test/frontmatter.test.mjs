@@ -505,3 +505,27 @@ describe('values and tags that look like replacement patterns', () => {
     });
   }
 });
+
+describe('an empty frontmatter block', () => {
+  const BODY = 'intro\n\n# H\nb: keep\n\n---\ntail\n';
+  const EMPTY = `---\n---\n${BODY}`;
+
+  it('reads as the two delimiter lines, not as body up to a later rule', () => {
+    assert.equal(readFrontmatter(EMPTY), '---\n---');
+    assert.equal(readFrontmatter('---\r\n---\r\nb: keep\r\n---\r\n'), '---\r\n---');
+    assert.equal(readFrontmatter('---\n---'), '---\n---');
+  });
+
+  it('is what removing the last field leaves, and the body stays out of reach', () => {
+    const emptied = removeFrontmatterField(`---\na: 1\n---\n${BODY}`, 'a');
+    assert.equal(emptied, EMPTY);
+    assert.equal(removeFrontmatterField(emptied, 'b'), emptied);
+    assert.equal(setFrontmatterField(emptied, 'b', 'x'), `---\nb: x\n---\n${BODY}`);
+  });
+
+  it('takes a field or a tag without a second block or a blank line', () => {
+    assert.equal(setFrontmatterField(EMPTY, 'a', 'x'), `---\na: x\n---\n${BODY}`);
+    assert.equal(setTags('---\n---\nbody\n', ['t']), '---\ntags:\n  - t\n---\nbody\n');
+    assert.deepEqual(parseTags(EMPTY), []);
+  });
+});

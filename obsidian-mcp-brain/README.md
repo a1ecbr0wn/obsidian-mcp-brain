@@ -375,7 +375,7 @@ the whole vault rather than targeting one file.
 Every `edit-note` call needs `expectedMtime` and `expectedHash`: the
 `Last-Modified:` and `Read-Hash:` values that `read-note` returns. `replace`
 needs the hash of a whole-note read; the other operations also take the hash of
-a `heading` read (see the [tools
+a section or of the frontmatter, depending on what they change (see the [tools
 page](https://brain.a1ecbr0wn.com/tools#reading-before-editing-with-expectedhash)).
 The note as it was is copied to `.trash` before each edit.
 
@@ -455,7 +455,7 @@ of the section, which occurrence of that text it is), `section` (one section,
 selected by `heading` and, if it repeats, `occurrence`: the heading line and
 everything under it up to the next heading of the same or a higher level,
 sub-sections included, without the blank lines that follow it) or `frontmatter`
-(only the frontmatter block, with the whole note's read hash). A heading from the
+(only the frontmatter block, with its own read hash). A heading from the
 outline can be passed straight to `edit-note`. `outline: true` and a bare
 `heading` still work as older forms of `outline` and `section`. See the [tools
 page](https://brain.a1ecbr0wn.com/tools#reading-part-of-a-note).

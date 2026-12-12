@@ -74,8 +74,8 @@ small change:
   stay a string. **`remove-frontmatter-field`** removes the field, and changes
   nothing if there is nothing to remove. `field` is a simple key (letters,
   digits, `_` and `-`), and `tags` is refused: `add-tags`, `remove-tags` and
-  `rename-tag` own it. Both need the hash of the whole note, from a whole-note
-  read or a `frontmatter` read of `read-note`.
+  `rename-tag` own it. Both need the hash of a
+  `frontmatter` read of `read-note`, or of a whole-note read.
 
 If a `heading` or `taskText` matches more than once in the note, the call fails
 with a list of every match (line number, and heading level where relevant). Pass
@@ -227,10 +227,11 @@ together with `operation` is refused.
   included, without the body, so many notes' frontmatter can be checked without
   transferring their text. A note with no frontmatter gives an empty result,
   not an error. The size limit does not apply, since the body is not sent. The
-  `Read-Hash:` is the whole note's, the same value a whole-note read gives, so a
-  frontmatter fix can go straight to `edit-note`. A note over the limit gets its
-  hash too, although it cannot be read whole, so a caller holding it has seen
-  only the frontmatter, not the body.
+  `Read-Hash:` is that of the block returned, which `edit-note` accepts for
+  `set-frontmatter-field` and `remove-frontmatter-field`, so a frontmatter fix
+  can follow straight away. A note over the limit gets it too. Every note without
+  frontmatter gets the same hash, that of empty text, with which the only change
+  possible is to set a field, creating the block.
 
 `heading` and `occurrence` work only with `section`, which needs a `heading`
 (`occurrence` needs one too), and `outline`, `section` and `frontmatter` need a
@@ -288,21 +289,22 @@ read-note  -> note content + Last-Modified: ... + Read-Hash: 3f9a...
 edit-note  -> { operation: "replace", content: "...", expectedMtime: "...", expectedHash: "3f9a..." }
 ```
 
-A whole-note read, or a `frontmatter` read, gives the hash of the note, and a
-`heading` read the hash of that section:
+A whole-note read gives the hash of the note, a `section` read the hash of that
+section and a `frontmatter` read the hash of the frontmatter block:
 
 | Operation | `expectedHash` accepted |
 | --- | --- |
-| `replace`, `set-frontmatter-field`, `remove-frontmatter-field` | The note's |
+| `replace` | The note's |
 | `replace-section`, `delete-section` | That section's, or the note's |
-| `append`, `prepend`, `toggle-checkbox` | The note's, or any section's |
+| `toggle-checkbox` | That of a section containing the checkbox, or the note's |
+| `append`, `prepend` | The note's, or any section's |
+| `set-frontmatter-field`, `remove-frontmatter-field` | The frontmatter's, or the note's |
 
 `read-note` returns this value; it is not the SHA-256 that `read-file` reports.
 It guards against editing text that hasn't been read, and is not an access
-control. A `frontmatter` read sends only the frontmatter but gives the hash of
-the whole note, whatever its length, so a note too long to read whole can still
-be overwritten with `replace` by a caller that has seen only its frontmatter. A
-section's hash does not allow `replace`.
+control. The hash of part of a note does not allow `replace`, so a note too long
+to read whole cannot be overwritten; it is edited by section and by frontmatter
+field.
 
 Each edit that changes a note first copies it as it was to the vault's
 `.trash`, and the result names the copy. If the copy can't be made, the note

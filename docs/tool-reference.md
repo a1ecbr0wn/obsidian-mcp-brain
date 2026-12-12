@@ -126,14 +126,15 @@ repeats); frontmatter returns only the frontmatter block, for checking many
 notes without their bodies. Every read but outline is followed by a second
 content item with the note's ISO 8601 last-modified timestamp (Last-Modified)
 and a third with a hash (Read-Hash), which edit-note requires as expectedMtime
-and expectedHash. The hash of a read or frontmatter read is the whole note's; a
-section read gives the hash of that section; outline gives no hash. A long note
-is refused rather than cut short: call again with operation outline to list its
-headings, then with operation section and heading to read one section. A section
-is the heading line and everything under it up to the next heading of the same
-or higher level, sub-sections included, the extent edit-note's section
-operations work on, without the blank lines that follow it. outline: true and a
-heading without operation still work, as older forms of outline and section.
+and expectedHash. A read gives the hash of the whole note, a section read the
+hash of that section and a frontmatter read the hash of the frontmatter block;
+outline gives no hash. A long note is refused rather than cut short: call again
+with operation outline to list its headings, then with operation section and
+heading to read one section. A section is the heading line and everything under
+it up to the next heading of the same or higher level, sub-sections included,
+the extent edit-note's section operations work on, without the blank lines that
+follow it. outline: true and a heading without operation still work, as older
+forms of outline and section.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -179,9 +180,9 @@ the note's own line ending (CRLF or LF). set-frontmatter-field sets the
 frontmatter field named by field (any field except tags, which add-tags,
 remove-tags and rename-tag own) to value, a string, number or boolean, creating
 the frontmatter block or the field if missing; remove-frontmatter-field removes
-it, and is a no-op if there is nothing to remove. Both need the hash of the
-whole note, from a read-note whole-note read or operation frontmatter read. Use
-read-note with operation outline to see a note's headings.
+it, and is a no-op if there is nothing to remove. Both need the hash of a
+read-note frontmatter read, or of a whole-note read. Use read-note with
+operation outline to see a note's headings.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -197,7 +198,7 @@ read-note with operation outline to see a note's headings.
 | `checked` | boolean | no | Explicit checkbox state (toggle-checkbox only); omit to flip the current state. |
 | `occurrence` | integer | no | Disambiguates when heading/taskText matches more than once (1-based). |
 | `expectedMtime` | string | yes | The Last-Modified value from read-note; the edit is refused if the note has changed since. |
-| `expectedHash` | string | yes | The Read-Hash value from read-note. replace needs the hash of a whole-note read. replace-section and delete-section take the hash of a read of that heading, or of the whole note. append, prepend and toggle-checkbox take the hash of the whole note or of any one section. set-frontmatter-field and remove-frontmatter-field take the hash of the whole note, from a whole-note read or a frontmatter read. |
+| `expectedHash` | string | yes | The Read-Hash value from read-note. replace needs the hash of a whole-note read. replace-section and delete-section take the hash of a read of that heading, or of the whole note. toggle-checkbox takes the hash of a section that contains the checkbox, or of the whole note. append and prepend take the hash of the whole note or of any one section. set-frontmatter-field and remove-frontmatter-field take the hash of a frontmatter read, or of the whole note. |
 
 ## `delete-note`
 

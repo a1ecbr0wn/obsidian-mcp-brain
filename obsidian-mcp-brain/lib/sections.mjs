@@ -298,6 +298,34 @@ export function findCheckboxes(content) {
  * (1-based) is given to disambiguate.
  */
 export function toggleCheckbox(content, taskText, checked, occurrence) {
+  const match = locateCheckbox(content, taskText, occurrence);
+  const newChecked = checked === undefined ? !match.checked : checked;
+  const lines = content.split('\n');
+  lines[match.line - 1] = lines[match.line - 1].replace(/\[[ xX]\]/, `[${newChecked ? 'x' : ' '}]`);
+  return lines.join('\n');
+}
+
+/**
+ * The sections that contain the checkbox toggleCheckbox would change: the one it is in and
+ * that one's parents, each exactly as readSection returns it. Empty for a checkbox above the
+ * first heading.
+ * @returns {string[]}
+ * @throws like toggleCheckbox when the task is unknown or ambiguous.
+ */
+export function sectionTextsWithCheckbox(content, taskText, occurrence) {
+  const { line } = locateCheckbox(content, taskText, occurrence);
+  const lines = content.split('\n');
+  return findHeadings(content)
+    .filter(h => h.line < line && line <= h.bodyEndLine)
+    .map(h => sectionText(lines, h, contentEndLine(lines, h)));
+}
+
+/**
+ * The one checkbox `taskText` names, using the 1-based `occurrence` to choose between several.
+ * @throws {Error} if there is no such task, if it is ambiguous and no occurrence was given,
+ *   or if the occurrence is invalid.
+ */
+function locateCheckbox(content, taskText, occurrence) {
   const boxes = findCheckboxes(content);
   const matches = boxes.filter(b => b.text === taskText);
   if (matches.length === 0) {
@@ -306,10 +334,5 @@ export function toggleCheckbox(content, taskText, checked, occurrence) {
   if (matches.length > 1 && occurrence === undefined) {
     throw ambiguityError('task', taskText, matches, m => `line ${m.line} (currently ${m.checked ? 'checked' : 'unchecked'})`);
   }
-  const match = pickMatch(matches, occurrence);
-
-  const newChecked = checked === undefined ? !match.checked : checked;
-  const lines = content.split('\n');
-  lines[match.line - 1] = lines[match.line - 1].replace(/\[[ xX]\]/, `[${newChecked ? 'x' : ' '}]`);
-  return lines.join('\n');
+  return pickMatch(matches, occurrence);
 }
