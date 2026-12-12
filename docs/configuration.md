@@ -116,8 +116,7 @@ happens before the tool reads or writes any file.
   `create-file`, `fetch-file`, `read-file`,
   `delete-file`, `move-file` (source and destination),
   `find-backlinks`, `resolve-wikilink`, `add-tags`, `remove-tags`,
-  `set-frontmatter-field`, `remove-frontmatter-field`, `create-folder`, and
-  `search-vault` when a `path` scope is given.
+  `create-folder`, and `search-vault` when a `path` scope is given.
 - **Filtered as they walk the vault:** `list-notes`, `list-files`, `list-tags`,
   `search-tags`, `new-notes`, `changed-notes` and `rename-tag` leave denied files
   out of their results.

@@ -10,6 +10,10 @@ Every tool except `list-vaults` and `get-setup-status` takes a `vault` argument
 naming which configured vault the call applies to. Use `list-vaults` to see the
 names.
 
+The [tool reference](/tool-reference) lists every operation and parameter of
+every tool. It is generated from the server's own tool definitions, so it is
+always current.
+
 The first column is the tool's function name, which is what an agent calls and
 what permission rules (`mcp__<server>__<name>`) and the audit log use. The
 second is its display title, the phrase a client can show a person instead.
@@ -24,9 +28,9 @@ second is its display title, the phrase a client can show a person instead.
 | `changed-notes` | Recently changed notes | List notes modified in the last 7 days, or since a provided timestamp |
 | `list-vaults` | List vaults | List all configured vaults |
 | `get-setup-status` | Get setup status | List the companion skills and agents, the server version, and how to install them on each Claude surface |
-| `read-note` | Read note | Read a note, its outline, one section or its frontmatter, with its last-modified timestamp and read hash |
+| `read-note` | Read note | Read a note, chosen by `operation`: `read` (the whole note, the default), `outline` (its headings), `section` (one section, named by `heading`) or `frontmatter` (only the frontmatter block). Returns the last-modified timestamp, and the read hash that `edit-note` needs, except for `outline` |
 | `create-note` | Create note | Create a new note. Fails if it already exists |
-| `edit-note` | Edit note | Edit a note: append, prepend, replace, replace or delete the content under a heading, or toggle a checkbox. Needs the timestamp and hash from `read-note`, and keeps the previous version in `.trash` |
+| `edit-note` | Edit note | Edit a note, chosen by `operation`: `append`, `prepend`, `replace`, `replace-section` or `delete-section` (the content under a heading, named by `heading`), `toggle-checkbox` (by `taskText`), `set-frontmatter-field` or `remove-frontmatter-field` (the `field`, and for set its `value`). Needs the `expectedMtime` and `expectedHash` that `read-note` returns, and keeps the previous version in `.trash` |
 | `delete-note` | Delete note | Delete a note, moving it to `.trash` by default (under a name that carries the time; see [Emptying `.trash`](configuration#emptying-trash)) |
 | `move-note` | Move note | Move or rename a note, rewriting all vault-wide wikilinks to the old path. Without `newFolder` the note stays in its folder; `newFolder: ""` means the vault root |
 | `create-file` | Create file | Create a new file of any type (an image, a PDF, a `.md` note) from base64-encoded content. Fails if it already exists |
@@ -43,8 +47,6 @@ second is its display title, the phrase a client can show a person instead.
 | `add-tags` | Add tags | Add tags to notes in frontmatter and/or inline body content |
 | `remove-tags` | Remove tags | Remove tags from notes in frontmatter and/or inline body content |
 | `rename-tag` | Rename tag | Rename a tag throughout the entire vault, in frontmatter and inline |
-| `set-frontmatter-field` | Set frontmatter field | Set a single frontmatter field (not `tags`) to a scalar value, creating it if missing |
-| `remove-frontmatter-field` | Remove frontmatter field | Remove a single frontmatter field (not `tags`) entirely |
 | `query-graph` | Query graph | Ask a natural-language question against a vault's graphify knowledge graph |
 
 ### `edit-note` operations
@@ -66,6 +68,14 @@ small change:
   one.
 - **`toggle-checkbox`** flips, or explicitly sets, a `- [ ]` or `- [x]` line,
   matched by its exact text.
+- **`set-frontmatter-field`** sets the frontmatter field named by `field` to
+  `value`, a string, number or boolean, creating the frontmatter block or the
+  field if either is missing. A string is quoted only where it needs to be to
+  stay a string. **`remove-frontmatter-field`** removes the field, and changes
+  nothing if there is nothing to remove. `field` is a simple key (letters,
+  digits, `_` and `-`), and `tags` is refused: `add-tags`, `remove-tags` and
+  `rename-tag` own it. Both need the hash of the whole note, from a whole-note
+  read or a `frontmatter` read of `read-note`.
 
 If a `heading` or `taskText` matches more than once in the note, the call fails
 with a list of every match (line number, and heading level where relevant). Pass
@@ -101,8 +111,8 @@ lines as they were:
   breaks of `content` to the note's ending. A note with no line break (an empty
   note, or a single line) has no ending to follow, and `append` and `prepend`
   write `content` as sent.
-- `add-tags`, `remove-tags`, `rename-tag`, `set-frontmatter-field` and
-  `remove-frontmatter-field` rewrite the frontmatter block in the note's ending,
+- `add-tags`, `remove-tags`, `rename-tag` and the `edit-note` frontmatter field
+  operations rewrite the frontmatter block in the note's ending,
   and add a block, or a tag line in the body, in it too. The rest of the note is
   not touched.
 - In a note that mixes the two, new lines take the first line break's ending and
@@ -256,8 +266,7 @@ delete-note -> { filename: "old.md", expectedMtime: "2026-09-20T10:15:00.000Z" }
 ```
 
 It applies to `edit-note` (all operations), `delete-note`, `move-note`,
-`set-frontmatter-field`, `remove-frontmatter-field`, `move-file` and
-`delete-file`; for the two move tools and `delete-file` it is
+`move-file` and `delete-file`; for the two move tools and `delete-file` it is
 checked against the source file. `add-tags` and `remove-tags` work on a
 `files[]` array, so for them `expectedMtime` is an object mapping each
 vault-relative path to its expected timestamp, and it must include every file in
@@ -279,20 +288,21 @@ read-note  -> note content + Last-Modified: ... + Read-Hash: 3f9a...
 edit-note  -> { operation: "replace", content: "...", expectedMtime: "...", expectedHash: "3f9a..." }
 ```
 
-A whole-note read gives the hash of the note, and a `heading` read the hash of
-that section:
+A whole-note read, or a `frontmatter` read, gives the hash of the note, and a
+`heading` read the hash of that section:
 
 | Operation | `expectedHash` accepted |
 | --- | --- |
-| `replace` | The note's |
+| `replace`, `set-frontmatter-field`, `remove-frontmatter-field` | The note's |
 | `replace-section`, `delete-section` | That section's, or the note's |
 | `append`, `prepend`, `toggle-checkbox` | The note's, or any section's |
 
 `read-note` returns this value; it is not the SHA-256 that `read-file` reports.
 It guards against editing text that hasn't been read, and is not an access
-control. A note too long to read whole can't be overwritten with `replace`. If
-none of its sections can be read either, because it has no headings or they are
-all too long, `edit-note` can't change it.
+control. A `frontmatter` read sends only the frontmatter but gives the hash of
+the whole note, whatever its length, so a note too long to read whole can still
+be overwritten with `replace` by a caller that has seen only its frontmatter. A
+section's hash does not allow `replace`.
 
 Each edit that changes a note first copies it as it was to the vault's
 `.trash`, and the result names the copy. If the copy can't be made, the note

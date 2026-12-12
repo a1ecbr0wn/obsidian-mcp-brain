@@ -18,6 +18,10 @@
   url: /tools
   icon: "fa-solid fa-screwdriver-wrench"
 
+- title: Tool reference
+  url: /tool-reference
+  icon: "fa-solid fa-list"
+
 - title: Security
   url: /security
   icon: "fa-solid fa-shield-halved"

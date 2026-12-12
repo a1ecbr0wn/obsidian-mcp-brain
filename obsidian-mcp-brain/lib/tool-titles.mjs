@@ -33,8 +33,6 @@ export const TOOL_TITLES = Object.freeze({
   'add-tags': 'Add tags',
   'remove-tags': 'Remove tags',
   'rename-tag': 'Rename tag',
-  'set-frontmatter-field': 'Set frontmatter field',
-  'remove-frontmatter-field': 'Remove frontmatter field',
   'query-graph': 'Query graph',
 });
 

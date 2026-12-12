@@ -331,7 +331,7 @@ Affected tools: `read-note`, `create-note`, `edit-note`, `delete-note`,
 `move-note` (source and destination), `create-file`, `fetch-file`,
 `read-file`, `delete-file`, `move-file` (source and
 destination), `find-backlinks`, `resolve-wikilink`, `add-tags`, `remove-tags`,
-`set-frontmatter-field`, `remove-frontmatter-field`, `create-folder`,
+`create-folder`,
 `search-vault` (when a `path` scope is given).
 
 `list-notes`, `list-files`, `list-tags`, `search-tags`, `new-notes`,
@@ -367,8 +367,8 @@ delete-note → { filename: "old.md", expectedMtime: "2026-09-20T10:15:00.000Z" 
 ```
 
 Applies to: `edit-note` (all operations), `delete-note`, `move-note` (checked
-against the source file), `set-frontmatter-field`, `remove-frontmatter-field`,
-`move-file` and `delete-file` (checked against the source file).
+against the source file), `move-file` and `delete-file` (checked against the
+source file).
 For `add-tags`/`remove-tags`, which operate on a `files[]` array,
 `expectedMtime` is instead an object mapping each vault-relative path to its
 expected timestamp; every listed file's precondition is checked before any file
@@ -733,9 +733,9 @@ as one for `upload-file.sh`.
 | `changed-notes` | List notes modified in the last 7 days, or since a provided timestamp |
 | `list-vaults` | List all configured vaults |
 | `get-setup-status` | List the companion skills and agents, the server version, and how to install them on each Claude surface |
-| `read-note` | Read a note, its outline, one section or its frontmatter, with its last-modified timestamp and read hash |
+| `read-note` | Read a note, chosen by `operation`: `read` (the whole note, the default), `outline` (its headings), `section` (one section, named by `heading`) or `frontmatter` (only the frontmatter block). Returns the last-modified timestamp, and the read hash that `edit-note` needs, except for `outline` |
 | `create-note` | Create a new note. Fails if it already exists |
-| `edit-note` | Edit a note: append, prepend, replace, replace/delete the content under a heading, or toggle a checkbox; keeps the previous version in `.trash` |
+| `edit-note` | Edit a note, chosen by `operation`: `append`, `prepend`, `replace`, `replace-section` or `delete-section` (the content under a heading, named by `heading`), `toggle-checkbox` (by `taskText`), `set-frontmatter-field` or `remove-frontmatter-field` (the `field`, and for set its `value`). Needs the `expectedMtime` and `expectedHash` that `read-note` returns, and keeps the previous version in `.trash` |
 | `delete-note` | Delete a note, moving it to `.trash` by default |
 | `move-note` | Move or rename a note, rewriting all vault-wide wikilinks to the old path. Without `newFolder` the note stays in its folder; `newFolder: ""` means the vault root |
 | `create-file` | Create a new file of any type (an image, a PDF, a `.md` note) from base64-encoded content. Fails if it already exists |
@@ -752,8 +752,6 @@ as one for `upload-file.sh`.
 | `add-tags` | Add tags to notes in frontmatter and/or inline body content |
 | `remove-tags` | Remove tags from notes in frontmatter and/or inline body content |
 | `rename-tag` | Rename a tag throughout the entire vault (frontmatter and inline) |
-| `set-frontmatter-field` | Set a single frontmatter field (not `tags`) to a scalar value, creating it if missing |
-| `remove-frontmatter-field` | Remove a single frontmatter field (not `tags`) entirely |
 | `query-graph` | Ask a natural-language question against a vault's graphify knowledge graph |
 
 ---

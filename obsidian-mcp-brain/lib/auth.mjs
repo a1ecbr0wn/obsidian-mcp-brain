@@ -56,8 +56,6 @@ export const TOOL_ROLES = Object.freeze({
   'add-tags': 'write',
   'remove-tags': 'write',
   'rename-tag': 'write',
-  'set-frontmatter-field': 'write',
-  'remove-frontmatter-field': 'write',
   'query-graph': 'unrestricted',
 });
 

@@ -9,6 +9,7 @@
     "test": "npm test --workspaces --if-present",
     "lint": "npm run lint:js && npm run lint:md",
     "lint:js": "eslint .",
+    "docs:tools": "node scripts/generate-tool-reference.mjs",
     "lint:md": "npx --yes markdownlint-cli2@0.23.3 \"**/*.md\" \"#**/node_modules\" \"#**/.claude\""
   },
   "engines": {

@@ -104,14 +104,16 @@ function buildTagsSection(tags) {
   return `tags:\n${tags.map(t => `  - ${t}`).join('\n')}`;
 }
 
+// The replacements are functions, not strings: a string would have `$&`, `$`` and `$'` in a tag
+// or value expanded to parts of the note.
 function replaceTagsInBody(body, tags) {
   const newSection = buildTagsSection(tags);
   if (TAGS_INLINE_RE.test(body)) {
-    return body.replace(TAGS_INLINE_RE, newSection);
+    return body.replace(TAGS_INLINE_RE, () => newSection);
   }
   if (TAGS_BLOCK_RE.test(body)) {
     // Block regex captures trailing newlines in each entry; replace whole block + trailing newline
-    return body.replace(TAGS_BLOCK_RE, newSection + '\n');
+    return body.replace(TAGS_BLOCK_RE, () => newSection + '\n');
   }
   return body.trimEnd() + '\n' + newSection;
 }
@@ -184,13 +186,13 @@ export function renameTag(content, oldTag, newTag) {
 /** Replaces a field with a new line, handling inline, block, scalar, or missing cases. */
 function replaceFieldInBody(body, field, newLine) {
   if (fieldInlineRe(field).test(body)) {
-    return body.replace(fieldInlineRe(field), newLine);
+    return body.replace(fieldInlineRe(field), () => newLine);
   }
   if (fieldBlockRe(field).test(body)) {
-    return body.replace(fieldBlockRe(field), newLine + '\n');
+    return body.replace(fieldBlockRe(field), () => newLine + '\n');
   }
   if (fieldScalarRe(field).test(body)) {
-    return body.replace(fieldScalarRe(field), newLine);
+    return body.replace(fieldScalarRe(field), () => newLine);
   }
   const trimmed = body.trimEnd();
   return trimmed ? trimmed + '\n' + newLine : newLine;

@@ -2775,130 +2775,291 @@ describe('rename-tag', () => {
   });
 });
 
-// ── set-frontmatter-field ─────────────────────────────────────────────────
+// ── edit-note: frontmatter field operations ──────────────────────────────
 
-describe('set-frontmatter-field', () => {
+describe('edit-note set-frontmatter-field', () => {
+  const set = (filename, extra) => editNote({ filename, operation: 'set-frontmatter-field', ...extra });
+  const text = (rel) => fs.readFile(path.join(vaultDir, rel), 'utf8');
+
   it('creates the field and frontmatter block when neither exists', async () => {
     await writeVaultNote('fm-ops/no-fm.md', '# Body\n');
-    const result = await callTool('set-frontmatter-field', { filename: 'fm-ops/no-fm.md', field: 'priority', value: 'high' });
-    assert.ok(!result.isError);
-    const content = await fs.readFile(path.join(vaultDir, 'fm-ops/no-fm.md'), 'utf8');
-    assert.ok(content.startsWith('---\npriority: high\n---\n'));
+    const result = await set('fm-ops/no-fm.md', { field: 'priority', value: 'high' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.ok((await text('fm-ops/no-fm.md')).startsWith('---\npriority: high\n---\n'));
   });
 
   it('overwrites an existing field value', async () => {
     await writeVaultNote('fm-ops/overwrite.md', '---\npriority: low\n---\nBody.');
-    const result = await callTool('set-frontmatter-field', { filename: 'fm-ops/overwrite.md', field: 'priority', value: 'high' });
-    assert.ok(!result.isError);
-    const content = await fs.readFile(path.join(vaultDir, 'fm-ops/overwrite.md'), 'utf8');
+    const result = await set('fm-ops/overwrite.md', { field: 'priority', value: 'high' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    const content = await text('fm-ops/overwrite.md');
     assert.ok(content.includes('priority: high'));
     assert.ok(!content.includes('priority: low'));
   });
 
   it('accepts numeric and boolean values', async () => {
     await writeVaultNote('fm-ops/scalar.md', '---\ntitle: Note\n---\nBody.');
-    const result = await callTool('set-frontmatter-field', { filename: 'fm-ops/scalar.md', field: 'count', value: 3 });
-    assert.ok(!result.isError);
-    const content = await fs.readFile(path.join(vaultDir, 'fm-ops/scalar.md'), 'utf8');
+    assert.ok(!(await set('fm-ops/scalar.md', { field: 'count', value: 3 })).isError);
+    assert.ok(!(await set('fm-ops/scalar.md', { field: 'done', value: false })).isError);
+    const content = await text('fm-ops/scalar.md');
     assert.ok(content.includes('count: 3'));
+    assert.ok(content.includes('done: false'));
   });
 
   it('rejects field: tags', async () => {
     await writeVaultNote('fm-ops/reject-tags.md', '---\ntags: [x]\n---\n');
-    const result = await callTool('set-frontmatter-field', { filename: 'fm-ops/reject-tags.md', field: 'tags', value: 'y' });
+    const result = await set('fm-ops/reject-tags.md', { field: 'tags', value: 'y' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('add-tags'));
+    assert.equal(await text('fm-ops/reject-tags.md'), '---\ntags: [x]\n---\n');
   });
 
   it('rejects a non-scalar value', async () => {
     await writeVaultNote('fm-ops/reject-nonscalar.md', '---\ntitle: Note\n---\n');
-    const result = await callTool('set-frontmatter-field', { filename: 'fm-ops/reject-nonscalar.md', field: 'meta', value: { nested: true } });
-    assert.ok(result.isError);
+    assert.ok((await set('fm-ops/reject-nonscalar.md', { field: 'meta', value: { nested: true } })).isError);
+    assert.ok((await set('fm-ops/reject-nonscalar.md', { field: 'meta' })).isError, 'no value at all');
   });
 
   it('returns isError when field is missing', async () => {
     await writeVaultNote('fm-ops/missing-field.md', '---\ntitle: Note\n---\n');
-    const result = await callTool('set-frontmatter-field', { filename: 'fm-ops/missing-field.md', value: 'x' });
+    const result = await set('fm-ops/missing-field.md', { value: 'x' });
     assert.ok(result.isError);
+    assert.match(result.content[0].text, /field/);
   });
 
   it('rejects a field name containing structural characters', async () => {
     await writeVaultNote('fm-ops/reject-field-chars.md', '---\ntitle: Note\n---\n');
-    const result = await callTool('set-frontmatter-field', {
-      filename: 'fm-ops/reject-field-chars.md',
-      field: 'evil\n---\ninjected: true\nfake',
-      value: 'x',
-    });
+    const result = await set('fm-ops/reject-field-chars.md', { field: 'evil\n---\ninjected: true\nfake', value: 'x' });
     assert.ok(result.isError);
   });
 
   it('does not let a value with an embedded newline break out of the frontmatter block', async () => {
     await writeVaultNote('fm-ops/reject-value-newline.md', '---\ntitle: Note\n---\n# Body\n');
-    const result = await callTool('set-frontmatter-field', {
-      filename: 'fm-ops/reject-value-newline.md',
-      field: 'notes',
-      value: 'foo\n---\nmalicious body content',
-    });
-    assert.ok(!result.isError);
-    const content = await fs.readFile(path.join(vaultDir, 'fm-ops/reject-value-newline.md'), 'utf8');
+    const result = await set('fm-ops/reject-value-newline.md', { field: 'notes', value: 'foo\n---\nmalicious body content' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    const content = await text('fm-ops/reject-value-newline.md');
     assert.equal((content.match(/^---$/gm) ?? []).length, 2, 'no extra frontmatter delimiter injected');
     assert.ok(content.includes('# Body'), 'original body preserved');
   });
 
+  it('keeps the previous version in .trash, as every edit-note operation does', async () => {
+    await writeVaultNote('fm-ops/previous.md', '---\npriority: low\n---\nBody.');
+    const result = await set('fm-ops/previous.md', { field: 'priority', value: 'high' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    const named = /Previous version: (\S+)/.exec(result.content[0].text)?.[1];
+    assert.ok(named, result.content[0].text);
+    assert.equal(await text(named), '---\npriority: low\n---\nBody.');
+  });
+
+  it('reports no change, and keeps no copy, when the field already has that value', async () => {
+    await writeVaultNote('fm-ops/same.md', '---\npriority: high\n---\nBody.');
+    const result = await set('fm-ops/same.md', { field: 'priority', value: 'high' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.match(result.content[0].text, /No change/);
+    assert.ok(!result.content[0].text.includes('Previous version'));
+  });
+
+  it('writes a value that looks like a replacement pattern exactly, and leaves the rest of the note alone', async () => {
+    for (const [i, value] of ["$'", '$&', '$`'].entries()) {
+      const rel = `fm-ops/dollar-${i}.md`;
+      await writeVaultNote(rel, '---\na: 1\npriority: low\nb: 2\n---\nbody\n');
+      const result = await set(rel, { field: 'priority', value });
+      assert.ok(!result.isError, JSON.stringify(result));
+      const content = await text(rel);
+      assert.ok(content.startsWith('---\na: 1\npriority: ') && content.endsWith('\nb: 2\n---\nbody\n'), JSON.stringify(content));
+      assert.equal(content.split('\n').length, 7, JSON.stringify(content));
+    }
+  });
+
+  it('refuses a field that is not a string, such as an array holding tags', async () => {
+    await writeVaultNote('fm-ops/array-field.md', '---\ntags: [x]\n---\n');
+    for (const field of [['tags'], { a: 1 }, 5]) {
+      const result = await set('fm-ops/array-field.md', { field, value: 'y' });
+      assert.ok(result.isError, JSON.stringify(field));
+    }
+    assert.equal(await text('fm-ops/array-field.md'), '---\ntags: [x]\n---\n');
+  });
+
+  it('works on a note too long to read whole, with the hash of a frontmatter read', async () => {
+    await writeVaultNote('fm-ops/long.md', `---\npriority: low\n---\n${'y'.repeat(2500)}\n`);
+    assert.ok((await callTool('read-note', { filename: 'fm-ops/long.md' })).isError, 'a whole read is refused');
+    const fm = await callTool('read-note', { filename: 'fm-ops/long.md', operation: 'frontmatter' });
+    const hash = fm.content.find(c => c.text.startsWith('Read-Hash: ')).text.slice('Read-Hash: '.length);
+    const mtime = fm.content.find(c => c.text.startsWith('Last-Modified: ')).text.slice('Last-Modified: '.length);
+    const result = await callTool('edit-note', {
+      filename: 'fm-ops/long.md', operation: 'set-frontmatter-field', field: 'priority', value: 'high',
+      expectedMtime: mtime, expectedHash: hash,
+    });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.ok((await text('fm-ops/long.md')).startsWith('---\npriority: high\n---\n'));
+  });
+
   it('blocks the call when the target is in a denied path', async () => {
     await writeVaultNote(`${DENY_DIR}/denied-set.md`, '---\ntitle: Note\n---\n');
-    const result = await callTool('set-frontmatter-field', { folder: DENY_DIR, filename: 'denied-set.md', field: 'priority', value: 'high' });
+    const result = await set('denied-set.md', { folder: DENY_DIR, field: 'priority', value: 'high' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Access denied'));
   });
 });
 
-// ── remove-frontmatter-field ──────────────────────────────────────────────
+describe('edit-note remove-frontmatter-field', () => {
+  const remove = (filename, extra) => editNote({ filename, operation: 'remove-frontmatter-field', ...extra });
+  const text = (rel) => fs.readFile(path.join(vaultDir, rel), 'utf8');
 
-describe('remove-frontmatter-field', () => {
   it('removes an existing field', async () => {
     await writeVaultNote('fm-ops/remove-existing.md', '---\ntitle: Note\npriority: high\n---\nBody.');
-    const result = await callTool('remove-frontmatter-field', { filename: 'fm-ops/remove-existing.md', field: 'priority' });
-    assert.ok(!result.isError);
-    const content = await fs.readFile(path.join(vaultDir, 'fm-ops/remove-existing.md'), 'utf8');
+    const result = await remove('fm-ops/remove-existing.md', { field: 'priority' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    const content = await text('fm-ops/remove-existing.md');
     assert.ok(!content.includes('priority'));
     assert.ok(content.includes('title: Note'));
   });
 
-  it('reports no changes needed when the field is absent', async () => {
+  it('reports no change when the field is absent', async () => {
     await writeVaultNote('fm-ops/remove-absent.md', '---\ntitle: Note\n---\nBody.');
-    const result = await callTool('remove-frontmatter-field', { filename: 'fm-ops/remove-absent.md', field: 'nonexistent' });
-    assert.ok(!result.isError);
-    assert.ok(result.content[0].text.includes('No changes needed'));
+    const result = await remove('fm-ops/remove-absent.md', { field: 'nonexistent' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.match(result.content[0].text, /No change/);
   });
 
   it('rejects field: tags', async () => {
     await writeVaultNote('fm-ops/remove-reject-tags.md', '---\ntags: [x]\n---\n');
-    const result = await callTool('remove-frontmatter-field', { filename: 'fm-ops/remove-reject-tags.md', field: 'tags' });
+    const result = await remove('fm-ops/remove-reject-tags.md', { field: 'tags' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('add-tags'));
   });
 
   it('returns isError when field is missing', async () => {
     await writeVaultNote('fm-ops/remove-missing-field.md', '---\ntitle: Note\n---\n');
-    const result = await callTool('remove-frontmatter-field', { filename: 'fm-ops/remove-missing-field.md' });
-    assert.ok(result.isError);
+    assert.ok((await remove('fm-ops/remove-missing-field.md')).isError);
   });
 
   it('rejects a field name containing structural characters', async () => {
     await writeVaultNote('fm-ops/remove-reject-field-chars.md', '---\ntitle: Note\n---\n');
-    const result = await callTool('remove-frontmatter-field', {
-      filename: 'fm-ops/remove-reject-field-chars.md',
-      field: 'evil\n---\ninjected: true\nfake',
-    });
-    assert.ok(result.isError);
+    assert.ok((await remove('fm-ops/remove-reject-field-chars.md', { field: 'evil\n---\ninjected: true\nfake' })).isError);
   });
 
   it('blocks the call when the target is in a denied path', async () => {
     await writeVaultNote(`${DENY_DIR}/denied-remove-field.md`, '---\npriority: high\n---\n');
-    const result = await callTool('remove-frontmatter-field', { folder: DENY_DIR, filename: 'denied-remove-field.md', field: 'priority' });
+    const result = await remove('denied-remove-field.md', { folder: DENY_DIR, field: 'priority' });
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Access denied'));
+  });
+});
+
+describe('edit-note frontmatter field operations: the read proof', () => {
+  const NOTE = '---\ntitle: Note\npriority: low\n---\n# One\nbody\n## Two\nmore\n';
+  const read = (args) => callTool('read-note', { folder: 'fm-proof', ...args });
+  const hashIn = (r) => r.content.find(c => c.text.startsWith('Read-Hash: ')).text.slice('Read-Hash: '.length);
+  const mtimeIn = (r) => r.content.find(c => c.text.startsWith('Last-Modified: ')).text.slice('Last-Modified: '.length);
+  const edit = (filename, operation, extra) => callTool('edit-note', {
+    folder: 'fm-proof', filename, operation, field: 'priority', ...(operation === 'set-frontmatter-field' ? { value: 'high' } : {}), ...extra,
+  });
+  const unchanged = async (name) => assert.equal(await fs.readFile(path.join(vaultDir, 'fm-proof', name), 'utf8'), NOTE);
+
+  for (const operation of ['set-frontmatter-field', 'remove-frontmatter-field']) {
+    describe(operation, () => {
+      it('is refused without expectedHash, and without expectedMtime', async () => {
+        await writeVaultNote('fm-proof/missing.md', NOTE);
+        const whole = await read({ filename: 'missing.md' });
+        const noHash = await edit('missing.md', operation, { expectedMtime: mtimeIn(whole) });
+        assert.ok(noHash.isError);
+        assert.match(noHash.content[0].text, /expectedHash/);
+        const noMtime = await edit('missing.md', operation, { expectedHash: hashIn(whole) });
+        assert.ok(noMtime.isError);
+        assert.match(noMtime.content[0].text, /expectedMtime/);
+        await unchanged('missing.md');
+      });
+
+      it('is refused with a wrong hash', async () => {
+        await writeVaultNote('fm-proof/wrong.md', NOTE);
+        const whole = await read({ filename: 'wrong.md' });
+        const r = await edit('wrong.md', operation, { expectedMtime: mtimeIn(whole), expectedHash: '0'.repeat(64) });
+        assert.ok(r.isError);
+        assert.match(r.content[0].text, /Precondition failed/);
+        await unchanged('wrong.md');
+      });
+
+      it('is refused with the plain SHA-256 of the note', async () => {
+        await writeVaultNote('fm-proof/plain.md', NOTE);
+        const whole = await read({ filename: 'plain.md' });
+        const r = await edit('plain.md', operation, {
+          expectedMtime: mtimeIn(whole), expectedHash: crypto.createHash('sha256').update(NOTE).digest('hex'),
+        });
+        assert.ok(r.isError);
+        await unchanged('plain.md');
+      });
+
+      it('is refused with the hash of a section, which is not within a section', async () => {
+        await writeVaultNote('fm-proof/section.md', NOTE);
+        const whole = await read({ filename: 'section.md' });
+        const section = await read({ filename: 'section.md', heading: 'One' });
+        const r = await edit('section.md', operation, { expectedMtime: mtimeIn(whole), expectedHash: hashIn(section) });
+        assert.ok(r.isError);
+        assert.match(r.content[0].text, /whole note/);
+        await unchanged('section.md');
+      });
+
+      it('is refused when expectedMtime has drifted', async () => {
+        await writeVaultNote('fm-proof/drift.md', NOTE);
+        const whole = await read({ filename: 'drift.md' });
+        const r = await edit('drift.md', operation, { expectedMtime: '2026-01-01T00:00:00.000Z', expectedHash: hashIn(whole) });
+        assert.ok(r.isError);
+        assert.ok(r.content[0].text.includes('Precondition failed'));
+        await unchanged('drift.md');
+      });
+
+      it('is accepted with the hash of a whole-note read', async () => {
+        await writeVaultNote('fm-proof/whole.md', NOTE);
+        const whole = await read({ filename: 'whole.md' });
+        const r = await edit('whole.md', operation, { expectedMtime: mtimeIn(whole), expectedHash: hashIn(whole) });
+        assert.ok(!r.isError, JSON.stringify(r));
+      });
+
+      it('is accepted with the hash of a frontmatter read', async () => {
+        await writeVaultNote('fm-proof/fm-read.md', NOTE);
+        const fm = await read({ filename: 'fm-read.md', operation: 'frontmatter' });
+        const r = await edit('fm-read.md', operation, { expectedMtime: mtimeIn(fm), expectedHash: hashIn(fm) });
+        assert.ok(!r.isError, JSON.stringify(r));
+      });
+    });
+  }
+
+  it('a hash from before another edit is refused once the note has changed', async () => {
+    await writeVaultNote('fm-proof/stale.md', NOTE);
+    const fm = await read({ filename: 'stale.md', operation: 'frontmatter' });
+    const first = await edit('stale.md', 'set-frontmatter-field', { expectedMtime: mtimeIn(fm), expectedHash: hashIn(fm) });
+    assert.ok(!first.isError, JSON.stringify(first));
+    const second = await edit('stale.md', 'remove-frontmatter-field', { expectedMtime: mtimeIn(fm), expectedHash: hashIn(fm) });
+    assert.ok(second.isError);
+  });
+});
+
+describe('the frontmatter field tools are edit-note operations', () => {
+  let tools;
+  before(async () => {
+    const sid = await initSession();
+    const r = await post({ jsonrpc: '2.0', id: '3', method: 'tools/list' }, sid);
+    tools = r.msgs[0].result.tools;
+  });
+
+  it('no longer lists set-frontmatter-field or remove-frontmatter-field as tools', () => {
+    const names = tools.map(t => t.name);
+    assert.ok(!names.includes('set-frontmatter-field'));
+    assert.ok(!names.includes('remove-frontmatter-field'));
+  });
+
+  it('lists them as edit-note operations, with field and value, and requires the hash for every operation', () => {
+    const edit = tools.find(t => t.name === 'edit-note');
+    assert.ok(edit.inputSchema.properties.operation.enum.includes('set-frontmatter-field'));
+    assert.ok(edit.inputSchema.properties.operation.enum.includes('remove-frontmatter-field'));
+    assert.ok('field' in edit.inputSchema.properties && 'value' in edit.inputSchema.properties);
+    assert.ok(edit.inputSchema.required.includes('expectedHash'));
+  });
+
+  it('answers a call to a removed tool as an unknown tool', async () => {
+    const r = await callTool('set-frontmatter-field', { filename: 'fm-ops/no-fm.md', field: 'priority', value: 'high' });
+    assert.ok(r.isError || r.error, JSON.stringify(r));
   });
 });
 
@@ -3146,30 +3307,6 @@ describe('write preconditions (expectedMtime)', () => {
     assert.ok(result.isError);
     assert.ok(result.content[0].text.includes('Precondition failed'));
     await assert.doesNotReject(() => fs.access(path.join(vaultDir, 'editable/precond-move-src.md')));
-  });
-
-  it('set-frontmatter-field is refused when expectedMtime has drifted', async () => {
-    await writeVaultNote('editable/precond-fm.md', '---\npriority: low\n---\n');
-    const result = await callTool('set-frontmatter-field', {
-      folder: 'editable', filename: 'precond-fm.md', field: 'priority', value: 'high',
-      expectedMtime: '2026-01-01T00:00:00.000Z',
-    });
-    assert.ok(result.isError);
-    assert.ok(result.content[0].text.includes('Precondition failed'));
-    const content = await fs.readFile(path.join(vaultDir, 'editable/precond-fm.md'), 'utf8');
-    assert.ok(content.includes('priority: low'));
-  });
-
-  it('remove-frontmatter-field is refused when expectedMtime has drifted', async () => {
-    await writeVaultNote('editable/precond-fm-remove.md', '---\npriority: low\n---\n');
-    const result = await callTool('remove-frontmatter-field', {
-      folder: 'editable', filename: 'precond-fm-remove.md', field: 'priority',
-      expectedMtime: '2026-01-01T00:00:00.000Z',
-    });
-    assert.ok(result.isError);
-    assert.ok(result.content[0].text.includes('Precondition failed'));
-    const content = await fs.readFile(path.join(vaultDir, 'editable/precond-fm-remove.md'), 'utf8');
-    assert.ok(content.includes('priority: low'));
   });
 
   it('delete-file is refused when expectedMtime has drifted', async () => {
@@ -3735,12 +3872,12 @@ describe('notes with CRLF line endings', () => {
     assert.ok(noBareLf(out) && out.includes('  - z\r\n'), JSON.stringify(out));
   });
 
-  it('set-frontmatter-field and remove-frontmatter-field keep the note CRLF throughout and round-trip', async () => {
+  it('the frontmatter field operations of edit-note keep the note CRLF throughout and round-trip', async () => {
     await writeVaultNote('crlf/field.md', CRLF);
-    assert.ok(!(await callTool('set-frontmatter-field', { folder: 'crlf', filename: 'field.md', field: 'status', value: 'draft' })).isError);
+    assert.ok(!(await editNote({ folder: 'crlf', filename: 'field.md', operation: 'set-frontmatter-field', field: 'status', value: 'draft' })).isError);
     const set = await read('crlf/field.md');
     assert.ok(noBareLf(set) && set.includes('status: draft\r\n---\r\n'), JSON.stringify(set));
-    assert.ok(!(await callTool('remove-frontmatter-field', { folder: 'crlf', filename: 'field.md', field: 'status' })).isError);
+    assert.ok(!(await editNote({ folder: 'crlf', filename: 'field.md', operation: 'remove-frontmatter-field', field: 'status' })).isError);
     assert.equal(await read('crlf/field.md'), CRLF);
   });
 

@@ -474,3 +474,34 @@ describe('readFrontmatter', () => {
     assert.equal(readFrontmatter(''), '');
   });
 });
+
+describe('values and tags that look like replacement patterns', () => {
+  const PATTERNS = ["$'", '$&', '$`', '$1', '$$', 'a$&b'];
+
+  for (const value of PATTERNS) {
+    it(`setFrontmatterField writes ${JSON.stringify(value)} as the value, and changes nothing else`, () => {
+      const written = JSON.stringify(value);
+      const quoted = (out) => out.includes(`priority: ${value}\n`) || out.includes(`priority: ${written}\n`);
+      const scalar = setFrontmatterField('---\na: 1\npriority: low\nb: 2\n---\nbody\n', 'priority', value);
+      assert.ok(quoted(scalar), scalar);
+      assert.equal(scalar.replace(/priority: .*\n/, 'priority: X\n'), '---\na: 1\npriority: X\nb: 2\n---\nbody\n');
+      const inline = setFrontmatterField('---\na: 1\npriority: [x, y]\nb: 2\n---\nbody\n', 'priority', value);
+      assert.equal(inline.replace(/priority: .*\n/, 'priority: X\n'), '---\na: 1\npriority: X\nb: 2\n---\nbody\n');
+      const block = setFrontmatterField('---\na: 1\npriority:\n  - x\n  - y\nb: 2\n---\nbody\n', 'priority', value);
+      assert.equal(block.replace(/priority: .*\n/, 'priority: X\n'), '---\na: 1\npriority: X\nb: 2\n---\nbody\n');
+      const missing = setFrontmatterField('---\na: 1\n---\nbody\n', 'priority', value);
+      assert.equal(missing.replace(/priority: .*\n/, 'priority: X\n'), '---\na: 1\npriority: X\n---\nbody\n');
+    });
+  }
+
+  for (const tag of ["$'", '$&', '$`']) {
+    it(`setTags writes the tag ${JSON.stringify(tag)} as it is, in an inline and a block list`, () => {
+      const inline = setTags('---\ntags: [a]\ntitle: T\n---\nbody\n', [tag]);
+      assert.equal(parseTags(inline).join(','), tag, inline);
+      assert.ok(inline.includes('title: T\n---\nbody\n'), inline);
+      const block = setTags('---\ntags:\n  - a\ntitle: T\n---\nbody\n', [tag]);
+      assert.equal(parseTags(block).join(','), tag, block);
+      assert.ok(block.includes('title: T\n---\nbody\n'), block);
+    });
+  }
+});
