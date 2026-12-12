@@ -51,6 +51,7 @@ import { detectLineEnding, toLineEnding } from './lib/lineending.mjs';
 import { trashDestination, copyToTrash, purgeVaults } from './lib/trash.mjs';
 import { withTitles } from './lib/tool-titles.mjs';
 import { TOOL_DEFINITIONS, EDIT_NOTE_OPERATIONS, READ_NOTE_OPERATIONS } from './lib/tool-definitions.mjs';
+import { batchProblem, runBatch } from './lib/batch.mjs';
 import { negotiateProtocolVersion, protocolHeaderAcceptable } from './lib/protocol.mjs';
 import {
   isNoteFile,
@@ -97,6 +98,8 @@ const audit = (event, fields) => log(formatAudit(event, fields));
 //     "denyPaths": ["private"],
 //     "graphifyQueryTimeoutMs": 60000,
 //     "fetchMaxBytes": 10485760,
+//     "batchMaxItems": 100,
+//     "batchMaxBytes": 10485760,
 //     "fetchTimeoutMs": 30000,
 //     "vaults": { "name": { "path": "/abs/path", "denyPaths": [] } }
 //   }
@@ -133,7 +136,8 @@ const withTrash = (patterns) => (patterns.length ? [...patterns, '.trash'] : pat
  * patterns whose binary files read-file refuses to return), graphifyQueryTimeoutMs
  * (default 60000), fetchMaxBytes (default 10MB), fetchTimeoutMs (default 30000),
  * readMaxBytes (default 10MB), readNoteMaxChars (default 50000, the longest text read-note returns
- * before it asks for an outline or a heading instead), uploadMaxBytes (default 50MB), uploadTtlSeconds (default 300),
+ * before it asks for an outline or a heading instead), batchMaxItems (default 100) and batchMaxBytes (default 10MB), the caps
+ * on one batch call, uploadMaxBytes (default 50MB), uploadTtlSeconds (default 300),
  * uploadStallSeconds (default 30, how long an upload may send nothing before it is cut off),
  * uploadTempDir (default: obsidian-mcp-uploads-<uid> under the OS temp dir for per-user isolation;
  * where uploads are staged, never inside a vault), trustedProxies (default [], addresses or CIDR
@@ -211,6 +215,16 @@ function loadConfig(configPath) {
     process.exit(1);
   }
 
+  const batchMaxItems = parseInt(config.batchMaxItems ?? 100, 10);
+  if (Number.isNaN(batchMaxItems) || batchMaxItems < 1) {
+    logErr(`Config file at ${configPath}: "batchMaxItems" must be a positive number`);
+    process.exit(1);
+  }
+  const batchMaxBytes = parseInt(config.batchMaxBytes ?? 10 * 1024 * 1024, 10);
+  if (Number.isNaN(batchMaxBytes) || batchMaxBytes < 1) {
+    logErr(`Config file at ${configPath}: "batchMaxBytes" must be a positive number`);
+    process.exit(1);
+  }
   const uploadMaxBytes = parseInt(config.uploadMaxBytes ?? 50 * 1024 * 1024, 10);
   if (Number.isNaN(uploadMaxBytes) || uploadMaxBytes < 1) {
     logErr(`Config file at ${configPath}: "uploadMaxBytes" must be a positive number`);
@@ -288,7 +302,7 @@ function loadConfig(configPath) {
   // authentication under any other name is an error, and any other unknown key is reported.
   const knownKeys = new Set(['listenPort', 'listenHost', 'mcpBaseUrl', 'mcpPath', 'denyPaths', 'denyBinaryPaths',
     'graphifyQueryTimeoutMs', 'fetchMaxBytes', 'fetchTimeoutMs', 'readMaxBytes', 'readNoteMaxChars',
-    'uploadMaxBytes', 'uploadTtlSeconds', 'uploadStallSeconds', 'uploadNetworkPrefix', 'logFile', 'sessionTimeoutSeconds', 'trashRetentionDays', 'uploadTempDir', 'trustedProxies', 'auth', 'vaults']);
+    'batchMaxItems', 'batchMaxBytes', 'uploadMaxBytes', 'uploadTtlSeconds', 'uploadStallSeconds', 'uploadNetworkPrefix', 'logFile', 'sessionTimeoutSeconds', 'trashRetentionDays', 'uploadTempDir', 'trustedProxies', 'auth', 'vaults']);
   for (const key of Object.keys(config)) {
     if (knownKeys.has(key)) continue;
     if (/^(auth|oauth2?|authn|authentication|authorization|authorisation|tokens?|jwks|jwksuri|issuer|audience|users|readonlyusers|userclaim|tokenheader)$/i.test(key)) {
@@ -367,6 +381,8 @@ function loadConfig(configPath) {
     fetchTimeoutMs,
     readMaxBytes,
     readNoteMaxChars,
+    batchMaxItems,
+    batchMaxBytes,
     uploadMaxBytes,
     uploadTtlSeconds,
     uploadStallSeconds,
@@ -391,6 +407,8 @@ const {
   fetchTimeoutMs: FETCH_TIMEOUT_MS,
   readMaxBytes: READ_MAX_BYTES,
   readNoteMaxChars: READ_NOTE_MAX_CHARS,
+  batchMaxItems: BATCH_MAX_ITEMS,
+  batchMaxBytes: BATCH_MAX_BYTES,
   uploadMaxBytes: UPLOAD_MAX_BYTES,
   uploadTtlSeconds: UPLOAD_TTL_SECONDS,
   uploadStallSeconds: UPLOAD_STALL_SECONDS,
@@ -681,7 +699,7 @@ const toolAudits = new WeakMap();
  * Starts the audit of a tool call: logs it, and arranges for its outcome to be logged when the
  * answer is sent.
  * @param {http.ServerResponse} res
- * @param {object} context - From auditContext.
+ * @param {object} context - From auditContext, plus `batch` (the batch identifier) for a call made as part of a batch.
  * @param {unknown} params - The `params` of the `tools/call` request.
  */
 function auditToolCall(res, context, params) {
@@ -723,9 +741,20 @@ function auditToolEnd(res, answer, failure) {
   audit('tool-result', { ...entry.fields, outcome, duration: Date.now() - entry.started });
 }
 
+/**
+ * Logs the outcome of the tool call being answered, then sends the answer. For a response that
+ * stands in for a batch item (see itemResponse), the first message goes to its `deliver` method
+ * instead, and nothing is written to a socket.
+ * @param {http.ServerResponse} res - The response, or the stand-in made by itemResponse.
+ * @param {number} statusCode - HTTP status for a real response; ignored for a batch item.
+ * @param {string} sessionId - Sent as the mcp-session-id header when set; '' or null for none.
+ * @param {object[]} msgs - JSON-RPC messages to send as SSE events, in order.
+ */
 function sendSse(res, statusCode, sessionId, msgs) {
   // Logged before the answer is sent, so a client that has its answer can rely on the line.
   auditToolEnd(res, msgs.find(m => m.result !== undefined || m.error !== undefined) ?? null);
+  // The answer to one item of a batch goes back to the batch, not to the client.
+  if (res.deliver) return res.deliver(msgs[0]);
   const headers = {
     'Content-Type':  'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',
@@ -737,6 +766,11 @@ function sendSse(res, statusCode, sessionId, msgs) {
   }
   res.end();
 }
+
+// The longest request body read: 10 MB for large tool-call payloads (base64 binary content), or
+// more when batchMaxBytes is, plus room for the JSON-RPC wrapper, so that a batch just over its
+// cap is refused with an error that states the caps rather than a bare 413.
+const MAX_REQUEST_CHARS = Math.max(10 * 1024 * 1024, BATCH_MAX_BYTES) + 1024 * 1024;
 
 // ── HTTP server ────────────────────────────────────────────────────────────
 
@@ -1392,8 +1426,8 @@ async function route(req, res, url, sid) {
   req.setEncoding('utf8');
   let body = '';
   for await (const chunk of req) {
-    if (body.length + chunk.length > 10 * 1024 * 1024) { // generous ceiling for large tool-call payloads (e.g. base64 binary content)
-      logErr(`request body too large at ${body.length + chunk.length} bytes (limit=10MB)`);
+    if (body.length + chunk.length > MAX_REQUEST_CHARS) {
+      logErr(`request body too large at ${body.length + chunk.length} characters (limit=${MAX_REQUEST_CHARS})`);
       req.destroy(); res.writeHead(413); return res.end('request too large');
     }
     body += chunk;
@@ -1469,7 +1503,61 @@ async function route(req, res, url, sid) {
     return sendSse(res, 200, sid, [{ jsonrpc: '2.0', id: msgId, result: { tools: visible } }]);
   }
 
-  if (msg.method === 'tools/call') auditToolCall(res, auditContext(req, sid, principal), msg.params);
+  return dispatch(req, res, sid, msg, msgId, principal);
+}
+
+/**
+ * Stands in for the response of one item of a batch. Its `deliver` method keeps the answer that
+ * sendSse would have sent, in `answer`, for runBatchItem to read; no HTTP response is involved.
+ * @param {string} batch - The batch's identifier, for the audit log.
+ * @returns {{batch: string, answer: object|null, destroyed: boolean, once: Function, deliver: Function}}
+ */
+function itemResponse(batch) {
+  const res = { batch, answer: null, destroyed: false, once() {}, deliver(answer) { res.answer = answer; } };
+  return res;
+}
+
+/**
+ * Runs one item of a batch through the same dispatch as a single call, so it meets the same
+ * role, argument and deny-path checks and writes its own audit lines. A call that throws is
+ * logged and counts as a failure with the text 'Internal error'.
+ * @param {http.IncomingMessage} req - The batch call's request.
+ * @param {string} sid - The session the batch runs in.
+ * @param {{user: string, role: string}|null} principal - The caller, when authentication is on.
+ * @param {string} batch - The batch's identifier, carried on every audit line of the item.
+ * @param {string} name - The tool the item calls: the batch's operation.
+ * @param {object} args - The item's arguments, with the batch's vault added.
+ * @returns {Promise<{ok: boolean, text: string}>} Whether the item succeeded, and the text of its answer.
+ */
+async function runBatchItem(req, sid, principal, batch, name, args) {
+  const res = itemResponse(batch);
+  const msg = { method: 'tools/call', params: { name, arguments: args } };
+  try {
+    await dispatch(req, res, sid, msg, batch, principal);
+  } catch (err) {
+    logErr(`batch ${batch}: ${name} failed: ${logSafe(err.message)}`);
+    auditToolEnd(res, null, 'error');
+  }
+  const result = res.answer?.result;
+  if (!result) return { ok: false, text: 'Internal error' };
+  return { ok: !result.isError, text: result.content?.[0]?.text ?? '' };
+}
+
+/**
+ * Answers a request made in a session: the lists, and tool calls. Also runs the `batch` tool,
+ * whose items come back through here with a stand-in response (see runBatchItem), so each item
+ * is checked and audited like a single call.
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse|object} res - The response, or the stand-in for a batch item.
+ * @param {string} sid - The session id ('' when there is none).
+ * @param {object} msg - The JSON-RPC message.
+ * @param {string|number|null} msgId - The id to answer with. A batch item passes its batch identifier here.
+ * @param {{user: string, role: string}|null} principal - The caller, when authentication is on.
+ */
+async function dispatch(req, res, sid, msg, msgId, principal) {
+  // Every audit line of a batch, the batch's own and each item's, carries its identifier.
+  const batch = res.batch ?? (msg.params?.name === 'batch' ? randomUUID().slice(0, 8) : undefined);
+  if (msg.method === 'tools/call') auditToolCall(res, { ...auditContext(req, sid, principal), ...(batch ? { batch } : {}) }, msg.params);
 
   // a read-only user may call the tools that read the vault, and no others
   if (principal && msg.method === 'tools/call' && !toolAllowed(principal.role, msg.params?.name)) {
@@ -1512,6 +1600,22 @@ async function route(req, res, url, sid) {
   }
 
   // ── native tool handlers ──────────────────────────────────────────
+  if (msg.method === 'tools/call' && msg.params?.name === 'batch') {
+    const args = msg.params.arguments ?? {};
+    const problem = batchProblem(args, {
+      maxItems: BATCH_MAX_ITEMS,
+      maxBytes: BATCH_MAX_BYTES,
+      itemProblem: (item) => checkArguments(args.operation, { ...item, vault: args.vault }),
+    });
+    if (problem) return toolErr(res, sid, msgId, problem);
+    const results = await runBatch(
+      args.items,
+      (item) => runBatchItem(req, sid, principal, batch, args.operation, { ...item, vault: args.vault }),
+      args.stopOnError === true,
+    );
+    return toolOk(res, sid, msgId, JSON.stringify({ operation: args.operation, results }));
+  }
+
   if (msg.method === 'tools/call' && typeof msg.params?.name === 'string' && Object.hasOwn(LISTING_TOOLS, msg.params.name)) {
     const listing = LISTING_TOOLS[msg.params.name];
     const args = msg.params.arguments ?? {};

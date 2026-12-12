@@ -398,6 +398,13 @@ describe('resource server mode', () => {
       assert.equal(await fs.access(path.join(srv.vaultDir, 'batch.md')).then(() => true, () => false), false);
     });
 
+    it('are refused each item of a batch that changes the vault, as they would be singly', async () => {
+      const r = await call(srv, viewer, viewerSid, 'batch', { operation: 'create-note', items: [{ filename: 'batched.md', content: 'x' }] });
+      assert.deepEqual(JSON.parse(r.content[0].text).results, [{ index: 0, ok: false, error: 'This account is read-only' }]);
+      assert.equal(await fs.access(path.join(srv.vaultDir, 'batched.md')).then(() => true, () => false), false);
+      await until(() => srv.log().split('\n').some(l => l.includes('event=denied') && l.includes('filename=batched.md') && l.includes('batch=')));
+    });
+
     it('can call the read tools', async () => {
       const list = await call(srv, viewer, viewerSid, 'list-notes');
       assert.ok(list.content[0].text.includes('hello.md'));

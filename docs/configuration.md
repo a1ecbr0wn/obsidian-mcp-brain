@@ -29,6 +29,8 @@ except `CONFIG_PATH`, which says where to find it.
     "graphifyQueryTimeoutMs": 60000,
     "fetchMaxBytes": 10485760,
     "fetchTimeoutMs": 30000,
+    "batchMaxItems": 100,
+    "batchMaxBytes": 10485760,
     "readMaxBytes": 10485760,
     "readNoteMaxChars": 50000,
     "uploadMaxBytes": 52428800,
@@ -65,6 +67,8 @@ except `CONFIG_PATH`, which says where to find it.
 | `graphifyQueryTimeoutMs` | No       | `60000`                                                            | Timeout for a `graphify query` subprocess, in milliseconds                                                                                                                                                    |
 | `fetchMaxBytes`          | No       | `10485760`                                                         | Default maximum response size for `fetch-file`, in bytes; overridable per call                                                                                                                                |
 | `fetchTimeoutMs`         | No       | `30000`                                                            | Default request timeout for `fetch-file`, in milliseconds; overridable per call                                                                                                                               |
+| `batchMaxItems`          | No       | `100`                                                              | Most items one `batch` call may carry                                                                                                                                                                         |
+| `batchMaxBytes`          | No       | `10485760`                                                         | Largest `batch` request, in bytes                                                                                                                                                                             |
 | `readMaxBytes`           | No       | `10485760`                                                         | Largest file `read-file` will return, in bytes, measured on disk                                                                                                                                              |
 | `readNoteMaxChars`       | No       | `50000`                                                            | Longest text `read-note` returns in one go, in characters. A longer note or section is refused with a pointer to `outline` and `heading`                                                                      |
 | `uploadMaxBytes`         | No       | `52428800`                                                         | Largest file `upload-file` will reserve an upload for, in bytes                                                                                                                                               |
@@ -567,7 +571,8 @@ Notes:
 - **`readOnlyUsers`** see and may call only the read tools: `list-notes`,
   `list-files`, `list-tags`, `search-tags`, `new-notes`, `changed-notes`,
   `list-vaults`, `get-setup-status`, `read-note`, `read-file`, `find-backlinks`,
-  `resolve-wikilink` and `search-vault`. Every tool that changes the vault,
+  `resolve-wikilink` and `search-vault`. They also see `batch`, where each item is
+  held to the same rule as a single call. Every tool that changes the vault,
   including `upload-file` and `fetch-file`, is refused with
   `This account is read-only`, and so is `query-graph`, because it ignores
   `denyPaths`.

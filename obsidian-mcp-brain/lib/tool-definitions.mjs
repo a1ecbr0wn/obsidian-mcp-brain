@@ -8,6 +8,9 @@ export const EDIT_NOTE_OPERATIONS = ['append', 'prepend', 'replace', 'replace-se
 /** What read-note can be asked to read (its `operation` argument). Without it, read is the default, unless the older outline or heading argument chooses. */
 export const READ_NOTE_OPERATIONS = ['read', 'outline', 'section', 'frontmatter'];
 
+/** The operations batch can apply to many files at once. No delete tool is ever among them. */
+export const BATCH_OPERATIONS = ['move-note', 'create-note', 'fetch-file'];
+
 /**
  * Every tool the server offers: its name, description and inputSchema. Titles are not here;
  * withTitles (lib/tool-titles.mjs) adds them.
@@ -410,6 +413,20 @@ export const TOOL_DEFINITIONS = [
         question: { type: 'string', description: 'Natural-language question to ask the graph' },
       },
       required: ['vault', 'question'],
+    },
+  },
+  {
+    name: 'batch',
+    description: 'Run one operation on many files in one call. operation names the tool (move-note, create-note or fetch-file) and items lists the arguments of each call, without vault. Multiple operations on the same file are not accepted: if two items name the same file, a move\'s destination included, the whole batch is refused and nothing is done. Items run in order, each with the same checks as a single call, and every item gets a result; one that fails does not undo the others. A batch with more items than batchMaxItems (100 by default) or larger than batchMaxBytes (10 MB by default) is refused, and the error states both caps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vault:       { type: 'string', description: 'Vault name, for every item' },
+        operation:   { type: 'string', enum: BATCH_OPERATIONS, description: 'The tool every item calls.' },
+        items:       { type: 'array', items: { type: 'object' }, description: 'One object per call: the arguments the tool named by operation takes, without vault.' },
+        stopOnError: { type: 'boolean', description: 'Stop at the first item that fails, reporting the rest as not attempted (default false)' },
+      },
+      required: ['vault', 'operation', 'items'],
     },
   },
 ];

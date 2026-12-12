@@ -13,6 +13,7 @@ export const TOOL_TITLES = Object.freeze({
   'new-notes': 'Recently created notes',
   'changed-notes': 'Recently changed notes',
   'list-vaults': 'List vaults',
+  'batch': 'Batch',
   'get-setup-status': 'Get setup status',
   'read-note': 'Read note',
   'create-note': 'Create note',

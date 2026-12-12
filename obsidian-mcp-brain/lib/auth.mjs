@@ -56,6 +56,8 @@ export const TOOL_ROLES = Object.freeze({
   'add-tags': 'write',
   'remove-tags': 'write',
   'rename-tag': 'write',
+  // 'read' because each item of a batch is held to the caller's role on its own.
+  'batch': 'read',
   'query-graph': 'unrestricted',
 });
 

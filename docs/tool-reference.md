@@ -493,3 +493,24 @@ Errors clearly if that vault has no graph built.
 | --- | --- | --- | --- |
 | `vault` | string | yes | Vault name. |
 | `question` | string | yes | Natural-language question to ask the graph. |
+
+## `batch`
+
+**Batch**
+
+Run one operation on many files in one call. operation names the tool
+(move-note, create-note or fetch-file) and items lists the arguments of each
+call, without vault. Multiple operations on the same file are not accepted: if
+two items name the same file, a move's destination included, the whole batch is
+refused and nothing is done. Items run in order, each with the same checks as a
+single call, and every item gets a result; one that fails does not undo the
+others. A batch with more items than batchMaxItems (100 by default) or larger
+than batchMaxBytes (10 MB by default) is refused, and the error states both
+caps.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vault` | string | yes | Vault name, for every item. |
+| `operation` | string | yes | The tool every item calls. One of `move-note`, `create-note`, `fetch-file`. |
+| `items` | array of object | yes | One object per call: the arguments the tool named by operation takes, without vault. |
+| `stopOnError` | boolean | no | Stop at the first item that fails, reporting the rest as not attempted (default false). |
