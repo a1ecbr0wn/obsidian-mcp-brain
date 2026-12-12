@@ -15,7 +15,7 @@
   "engines": {
     "node": ">=22"
   },
-  "version": "3.2.0",
+  "version": "0.3.3",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
