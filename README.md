@@ -830,7 +830,7 @@ Publishing](https://docs.npmjs.com/trusted-publishers/) (OIDC) — GitHub Action
 authenticates directly via its own OIDC identity, with no `NPM_TOKEN` or other
 long-lived secret involved. This is configured as a Trusted Publisher on the
 package's npmjs.com settings (org `a1ecbr0wn`, repo `obsidian-mcp-brain`,
-workflow filename `publish.yml`), with the "Allowed actions" setting set to
+workflow filename `release.yml`), with the "Allowed actions" setting set to
 permit direct publish (Trusted Publisher configs default to stage-only, which
 would otherwise leave every release pending manual approval on npmjs.com).
 
@@ -841,7 +841,7 @@ CI workaround. The first release of a new package must be published once
 manually from a local machine
 (`npm publish --workspace=obsidian-mcp-brain --access public`, without
 `--provenance`, which needs GitHub Actions' OIDC context and fails locally).
-Every release after that can go through `tag.yml`/`publish.yml` unattended.
+Every release after that can go through `tag.yml`/`release.yml` unattended.
 
 ---
 

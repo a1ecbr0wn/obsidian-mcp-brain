@@ -9,7 +9,7 @@ on:
 
 permissions:
   contents: write   # push the version-bump commit and tag
-  actions: write    # dispatch publish.yml via the GitHub API
+  actions: write    # dispatch release.yml via the GitHub API
 
 jobs:
   tag-release:
@@ -94,4 +94,4 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           repo: ${{ github.repository }}
           ref: refs/tags/${{ env.tag }}
-          workflow: publish.yml
+          workflow: release.yml

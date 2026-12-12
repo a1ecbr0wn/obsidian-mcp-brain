@@ -51,4 +51,4 @@ with the two `package.json` files, so the plugin's version is the release's.
 Publishing to npm uses [Trusted
 Publishing](https://docs.npmjs.com/trusted-publishers/) rather than a stored
 token. The package's npmjs.com settings must list this repository and the
-`publish.yml` workflow as a trusted publisher with direct publish allowed.
+`release.yml` workflow as a trusted publisher with direct publish allowed.
