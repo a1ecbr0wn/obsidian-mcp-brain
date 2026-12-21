@@ -9,7 +9,7 @@ const WIDTH = 80;
 function escapeMarkdown(text) {
   return text
     .split(/(`[^`]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/[<>*]/g, c => `\\${c}`)))
+    .map((part, i) => (i % 2 ? part : part.replace(/[\\<>*]/g, c => `\\${c}`)))
     .join('');
 }
 
