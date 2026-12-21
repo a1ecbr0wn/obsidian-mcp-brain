@@ -34,7 +34,11 @@ function wrap(text) {
 
 /** A table cell: the text on one line, Markdown-escaped, with its pipes escaped. */
 function cell(text) {
-  return escapeMarkdown(text).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
+  return escapeMarkdown(text)
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .trim();
 }
 
 /** The type of a parameter as a person reads it, e.g. `string` or `array of string`. */
