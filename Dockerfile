@@ -13,7 +13,7 @@
 # reach the server, and use container-side vault paths (e.g. /vaults/knowledge).
 
 # node:22-alpine, pinned by digest for reproducible builds.
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 ARG VERSION=dev
 ARG REVISION=unknown
